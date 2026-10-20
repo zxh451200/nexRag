@@ -16,18 +16,30 @@ import (
 type nodeHandler func(ctx context.Context, e *executor, n *GraphNode, incoming []any, vars map[string]any) (any, error)
 
 // nodeHandlers 是节点类型到处理器的注册表。
-var nodeHandlers = map[string]nodeHandler{
-	NodeStart:      handleStart,
-	NodeEnd:        handleEnd,
-	NodeLLM:        handleLLM,
-	NodeRetrieval:  handleRetrieval,
-	NodeRerank:     handleRerank,
-	NodeClassifier: handleClassifier,
-	NodeCondition:  handleCondition,
-	NodeTemplate:   handleTemplate,
-	NodeAggregator: handleAggregator,
-	NodeAnswer:     handleAnswer,
-	NodeHTTP:       handleHTTP,
+var nodeHandlers map[string]nodeHandler
+
+// init 在包级变量初始化完成后再建表：执行图经 runSubflow→ExecuteGraph→handlerFor 回到本表，
+// 若写成包级 var 初值会触发初始化环。init 里的赋值不受此约束。
+func init() {
+	nodeHandlers = map[string]nodeHandler{
+		NodeStart:      handleStart,
+		NodeEnd:        handleEnd,
+		NodeLLM:        handleLLM,
+		NodeRetrieval:  handleRetrieval,
+		NodeRerank:     handleRerank,
+		NodeClassifier: handleClassifier,
+		NodeCondition:  handleCondition,
+		NodeTemplate:   handleTemplate,
+		NodeAggregator: handleAggregator,
+		NodeAnswer:     handleAnswer,
+		NodeHTTP:       handleHTTP,
+		NodeAssign:     handleAssign,
+		NodeCode:       handleCode,
+		NodeIteration:  handleIteration,
+		NodeTool:       handleTool,
+		NodeSubflow:    handleSubflow,
+		NodeDocExtract: handleDocExtract,
+	}
 }
 
 // handleStart 把运行入参作为输出（同时带 output 字段，便于 {{startId.output}}）。

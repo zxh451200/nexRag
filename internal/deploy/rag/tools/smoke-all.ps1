@@ -61,6 +61,10 @@ try {
   & pwsh -File (Join-Path $PSScriptRoot "contract-with-models.ps1") -BaseUrl $Base -MockUrl $Mock -Full
   $script:results += [pscustomobject]@{ Name = "contract(with-models+voice+smoke)"; Exit = $LASTEXITCODE }
 
+  Write-Host "`n=== 4b. contract-dag.ps1 ===" -ForegroundColor Cyan
+  & pwsh -File (Join-Path $PSScriptRoot "contract-dag.ps1") -BaseUrl $Base -MockUrl $Mock
+  $script:results += [pscustomobject]@{ Name = "contract-dag"; Exit = $LASTEXITCODE }
+
   Write-Host "`n=== 5. check-pages.ps1（静态审计）===" -ForegroundColor Cyan
   & pwsh -File (Join-Path $PSScriptRoot "check-pages.ps1")
   $script:results += [pscustomobject]@{ Name = "check-pages"; Exit = $LASTEXITCODE }

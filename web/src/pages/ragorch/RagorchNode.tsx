@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 import { Handle, Position, type Node, type NodeProps, type NodeTypes } from '@xyflow/react'
-import { ArrowUpDown, Bot, Braces, Database, Flag, Globe, Merge, MessageSquare, Play, Shuffle, Sparkles } from 'lucide-react'
+import { ArrowUpDown, Bot, Braces, Code, Database, FileText, Flag, Globe, Merge, MessageSquare, Play, Repeat, Shuffle, Sparkles, Variable, Workflow, Wrench } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
@@ -76,12 +76,37 @@ export const nodeMeta: Record<string, NodeKindMeta> = {
     kind: 'answer', labelKey: 'ragorch.node.answer', icon: MessageSquare, defaults: { template: '' },
     summary: (d) => snippet(d.template) || '{{question}}',
   },
+  assign: {
+    kind: 'assign', labelKey: 'ragorch.node.assign', icon: Variable, defaults: { assignments: {} },
+    summary: (d) => listText(Object.keys((d.assignments as Record<string, unknown>) ?? {})),
+  },
+  code: {
+    kind: 'code', labelKey: 'ragorch.node.code', icon: Code, defaults: { code: '' },
+    summary: (d) => snippet(d.code),
+  },
+  iteration: {
+    kind: 'iteration', labelKey: 'ragorch.node.iteration', icon: Repeat, defaults: { input: '', template: '{{item}}' },
+    summary: (d) => snippet(d.input) || snippet(d.template),
+  },
+  tool: {
+    kind: 'tool', labelKey: 'ragorch.node.tool', icon: Wrench, defaults: { toolId: '', arguments: '' },
+    summary: (d) => snippet(d.toolId),
+  },
+  subflow: {
+    kind: 'subflow', labelKey: 'ragorch.node.subflow', icon: Workflow, defaults: { workflowId: '', inputs: {} },
+    summary: (d) => snippet(d.workflowId),
+  },
+  'document-extractor': {
+    kind: 'document-extractor', labelKey: 'ragorch.node.docExtract', icon: FileText, defaults: { content: '', format: 'text' },
+    summary: (d) => snippet(d.content) || snippet(d.documentId),
+  },
 }
 
 /** 节点面板顺序。 */
 export const paletteKinds: string[] = [
   'start', 'end', 'llm', 'knowledge-retrieval', 'rerank', 'question-classifier',
   'condition', 'template', 'variable-aggregator', 'answer', 'http-request',
+  'assign', 'code', 'iteration', 'tool', 'subflow', 'document-extractor',
 ]
 
 const statusVariant: Record<string, 'success' | 'destructive' | 'secondary' | 'warning'> = {
@@ -142,3 +167,20 @@ export const nodeTypes: NodeTypes = paletteKinds.reduce<NodeTypes>((acc, k) => {
   acc[k] = RagNode
   return acc
 }, {})
+/** 把 {key:value} 映射转成每行 key=value 的文本（供 assign / subflow.inputs 编辑）。 */
+export const mapToLines = (v: unknown): string =>
+  v && typeof v === 'object' && !Array.isArray(v)
+    ? Object.entries(v as Record<string, unknown>).map(([k, val]) => k + '=' + String(val)).join('\n')
+    : ''
+
+/** 把每行 key=value 文本解析回 {key:value} 映射。 */
+export const linesToMap = (text: string): Record<string, string> => {
+  const out: Record<string, string> = {}
+  for (const line of text.split('\n')) {
+    const i = line.indexOf('=')
+    if (i <= 0) continue
+    const k = line.slice(0, i).trim()
+    if (k) out[k] = line.slice(i + 1).trim()
+  }
+  return out
+}

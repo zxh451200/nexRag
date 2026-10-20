@@ -38,7 +38,7 @@ import {
   type RunDetail,
   type WorkflowGraph,
 } from './api'
-import { RunResultsContext, nodeMeta, nodeTypes, paletteKinds, type RagFlowNode } from './RagorchNode'
+import { RunResultsContext, nodeMeta, nodeTypes, paletteKinds, mapToLines, linesToMap, type RagFlowNode } from './RagorchNode'
 import { RagorchVersionsDialog } from './RagorchVersionsDialog'
 
 const statusVariant: Record<string, 'success' | 'destructive' | 'secondary' | 'warning'> = {
@@ -491,6 +491,79 @@ function EditorInner({ id, onBack }: { id: string; onBack: () => void }) {
                   </Field>
                 ) : null}
 
+                {selectedKind === 'assign' ? (
+                  <Field label={t('ragorch.field.assignments')}>
+                    <Textarea
+                      value={mapToLines(data2.assignments)}
+                      onChange={(e) => updateData({ assignments: linesToMap(e.target.value) })}
+                      placeholder={'greeting=你好 {{question}}'}
+                    />
+                  </Field>
+                ) : null}
+
+                {selectedKind === 'code' ? (
+                  <Field label={t('ragorch.field.code')}>
+                    <Textarea value={String(data2.code ?? '')} onChange={(e) => updateData({ code: e.target.value })} placeholder="{{ upper .question }}" />
+                  </Field>
+                ) : null}
+
+                {selectedKind === 'iteration' ? (
+                  <>
+                    <Field label={t('ragorch.field.input')}>
+                      <Textarea value={String(data2.input ?? '')} onChange={(e) => updateData({ input: e.target.value })} placeholder="{{input.list}}" />
+                    </Field>
+                    <Field label={t('ragorch.field.template')}>
+                      <Input value={String(data2.template ?? '')} onChange={(e) => updateData({ template: e.target.value })} placeholder="{{item}}" />
+                    </Field>
+                    <Field label={t('ragorch.field.workflowId')}>
+                      <Input value={String(data2.workflowId ?? '')} onChange={(e) => updateData({ workflowId: e.target.value })} placeholder="(可选) 子流程 ID" />
+                    </Field>
+                  </>
+                ) : null}
+
+                {selectedKind === 'tool' ? (
+                  <>
+                    <Field label={t('ragorch.field.toolId')}>
+                      <Input value={String(data2.toolId ?? '')} onChange={(e) => updateData({ toolId: e.target.value })} />
+                    </Field>
+                    <Field label={t('ragorch.field.arguments')}>
+                      <Textarea value={String(data2.arguments ?? '')} onChange={(e) => updateData({ arguments: e.target.value })} placeholder={'{"text":"{{question}}"}'} />
+                    </Field>
+                  </>
+                ) : null}
+
+                {selectedKind === 'subflow' ? (
+                  <>
+                    <Field label={t('ragorch.field.workflowId')}>
+                      <Input value={String(data2.workflowId ?? '')} onChange={(e) => updateData({ workflowId: e.target.value })} />
+                    </Field>
+                    <Field label={t('ragorch.field.inputs')}>
+                      <Textarea value={mapToLines(data2.inputs)} onChange={(e) => updateData({ inputs: linesToMap(e.target.value) })} placeholder={'question={{question}}'} />
+                    </Field>
+                  </>
+                ) : null}
+
+                {selectedKind === 'document-extractor' ? (
+                  <>
+                    <Field label={t('ragorch.field.content')}>
+                      <Textarea value={String(data2.content ?? '')} onChange={(e) => updateData({ content: e.target.value })} />
+                    </Field>
+                    <Field label={t('ragorch.field.documentId')}>
+                      <Input value={String(data2.documentId ?? '')} onChange={(e) => updateData({ documentId: e.target.value })} />
+                    </Field>
+                    <Field label={t('ragorch.field.format')}>
+                      <Select value={String(data2.format ?? 'text')} onValueChange={(v) => updateData({ format: v })}>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="text">text</SelectItem>
+                          <SelectItem value="html">html</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                  </>
+                ) : null}
                 <div className="border-t border-border pt-2">
                   <p className="mb-2 text-[11px] text-muted-foreground">{t('ragorch.editor.advanced')}</p>
                   <div className="grid grid-cols-2 gap-2">

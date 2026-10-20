@@ -20,6 +20,12 @@ const (
 	NodeHTTP       = "http-request"
 	NodeAggregator = "variable-aggregator"
 	NodeAnswer     = "answer"
+	NodeAssign     = "assign"
+	NodeCode       = "code"
+	NodeIteration  = "iteration"
+	NodeTool       = "tool"
+	NodeSubflow    = "subflow"
+	NodeDocExtract = "document-extractor"
 )
 
 // nodeTypes 是所有受支持的节点类型。
@@ -27,6 +33,7 @@ var nodeTypes = map[string]bool{
 	NodeStart: true, NodeEnd: true, NodeLLM: true, NodeRetrieval: true, NodeRerank: true,
 	NodeClassifier: true, NodeCondition: true, NodeTemplate: true, NodeHTTP: true,
 	NodeAggregator: true, NodeAnswer: true,
+	NodeAssign: true, NodeCode: true, NodeIteration: true, NodeTool: true, NodeSubflow: true, NodeDocExtract: true,
 }
 
 // 变量池里的固定键。

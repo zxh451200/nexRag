@@ -108,6 +108,24 @@ function simulateRun(workflow: Workflow, inputs: Record<string, unknown>): RunDe
       case 'variable-aggregator':
         output = { output: {} }
         break
+      case 'assign':
+        output = { output: d.assignments || {}, who: str(((d.assignments || {}) as Record<string, unknown>).who) }
+        break
+      case 'code':
+        output = { text: '[mock] 脚本结果', result: '[mock] 脚本结果', output: '[mock] 脚本结果' }
+        break
+      case 'iteration':
+        output = { items: [], count: 0, text: '[mock] 迭代结果', output: '[mock] 迭代结果' }
+        break
+      case 'tool':
+        output = { result: '[mock] 工具返回', text: '[mock] 工具返回', output: '[mock] 工具返回' }
+        break
+      case 'subflow':
+        output = { answer: '[mock] 子流程答案', text: '[mock] 子流程答案', output: '[mock] 子流程答案' }
+        break
+      case 'document-extractor':
+        output = { text: '[mock] 文档正文', length: 6, output: '[mock] 文档正文' }
+        break
       case 'answer':
       case 'end':
         output = { answer: '[mock] 最终答案', text: '[mock] 最终答案', output: '[mock] 最终答案' }

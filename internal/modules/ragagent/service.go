@@ -455,3 +455,18 @@ func doHTTP(ctx context.Context, cfg ToolConfig) (int, string, error) {
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<10))
 	return resp.StatusCode, truncateStr(strings.TrimSpace(string(raw)), 2000), nil
 }
+
+// CallTool 按工具 ID 执行一次工具调用，返回结果文本（供工作流 tool 节点复用）。
+func (s *Service) CallTool(ctx context.Context, idText string, arguments string) (string, error) {
+	id, err := idgen.Parse(idText)
+	if err != nil || id == 0 {
+		return "", fmt.Errorf("无效的工具 ID: %s", idText)
+	}
+	t, err := s.getTool(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	cctx, cancel := context.WithTimeout(ctx, toolCallTimeout)
+	defer cancel()
+	return executeToolCall(cctx, t, arguments)
+}

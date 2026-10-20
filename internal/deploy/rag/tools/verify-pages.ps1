@@ -61,6 +61,22 @@ if (-not $listening -and -not $SkipServerStart) {
 }
 if (-not (Test-NetConnection 127.0.0.1 -Port $ServerPort -WarningAction SilentlyContinue).TcpTestSucceeded) { throw "后端 $ServerPort 未就绪" }
 Write-Host ("[verify-pages] backend ready on " + $ServerPort)
+# 登录前置体检：core/auth 对「同一用户名 / 同一 IP 连续失败 >= 3 次（15 分钟窗口）」强制图形验证码，
+# 而 SPA 登录页没有验证码输入，这种情况下 UI 登录必然 400。这里先探一次并明确告警（不阻断执行），便于快速定位。
+$probeUser = if ($env:RAGV_USER) { $env:RAGV_USER } else { "admin" }
+$probePass = if ($env:RAGV_PASS) { $env:RAGV_PASS } else { "Admin@12345" }
+try {
+  $probeBody = (@{ type = "password"; username = $probeUser; password = $probePass } | ConvertTo-Json -Compress)
+  $probeResp = Invoke-WebRequest -Uri ("http://127.0.0.1:$ServerPort/api/v1/auth/login") -Method Post -ContentType "application/json" -Body $probeBody -SkipHttpErrorCheck
+  if ([int]$probeResp.StatusCode -eq 200) {
+    Write-Host "[verify-pages] login probe ok"
+  } else {
+    $pj = $probeResp.Content | ConvertFrom-Json
+    Write-Host ("[verify-pages] [WARN] login probe status=" + $probeResp.StatusCode + " reason=" + $pj.reason + " msg=" + $pj.message + " —— reason=CAPTCHA_REQUIRED 时说明本机 IP/账号已触发防爆破验证码（阈值 3 次 / 15 分钟，计数在内核内存里），UI 登录页不支持验证码，需重启后端或等待窗口过期。") -ForegroundColor Yellow
+  }
+} catch {
+  Write-Host ("[verify-pages] [WARN] login probe 失败: " + $_.Exception.Message) -ForegroundColor Yellow
+}
 
 # 起 dev server
 $startedVite = $false

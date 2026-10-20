@@ -1,7 +1,7 @@
 # smoke-all.ps1 —— 一键全绿冒烟：构建并拉起 nexadmin-server + mockmodel，依次跑
 #   e2e-smoke.ps1（端到端能力）、contract-with-models.ps1 -Full（对外 API 契约 20/0 + 语音 6/0）、
 #   check-pages.ps1（前端逐页就绪度静态审计），跑完自动停进程并汇总。
-#   （另含 contract-dag/archive/trigger/sync/quota/batch/app-model/ragapi-admin 七组端到端契约）
+#   （另含 contract-dag/archive/trigger/sync/quota/batch/app-model/ragapi-admin/acl/chat/channel-api 十组端到端契约）
 #
 # 前置：本机 MySQL（config/config.yaml 已指向）、go、pwsh7、node。无需 Docker / 无需外部大模型。
 # 用法：pwsh -File internal/deploy/rag/tools/smoke-all.ps1 [-ServerPort 18080] [-MockPort 19090] [-NoBuild]
@@ -41,6 +41,23 @@ if (-not $NoBuild) {
 }
 Write-Host ("  server: " + $ServerExe)
 Write-Host ("  mockmodel: " + $MockExe)
+# 环境体检：MySQL 的 wait_timeout 太小（phpStudy 默认 120s）会让空闲连接被服务端杀掉，
+# 框架连接池（core/database，30 分钟生命周期）复用到死连接就会偶发 `invalid connection` -> 500
+# （典型：GET /menus/mine、GET /jobs …）。这里只在能拿到 mysql 客户端时给一句提示，不阻断。
+$mysqlExe = if ($env:NEXRAG_MYSQL_EXE) { $env:NEXRAG_MYSQL_EXE }
+  elseif (Test-Path 'D:\chengxu\phpstudy_pro\Extensions\MySQL8.0.12\bin\mysql.exe') { 'D:\chengxu\phpstudy_pro\Extensions\MySQL8.0.12\bin\mysql.exe' }
+  else { (Get-Command mysql -ErrorAction SilentlyContinue).Source }
+if ($mysqlExe) {
+  try {
+    $wtRaw = & $mysqlExe --host=127.0.0.1 --port=3306 --user=root --password=123456 --protocol=tcp -N -B -e "SHOW GLOBAL VARIABLES LIKE 'wait_timeout'" 2>$null
+    $wtv = [int]((($wtRaw | Select-Object -Last 1) -split '\s+')[-1])
+    if ($wtv -gt 0 -and $wtv -lt 300) {
+      Write-Host ("  [WARN] MySQL wait_timeout=" + $wtv + "s 偏小：空闲连接会被服务端关闭，框架连接池复用死连接会偶发 500（invalid connection）。建议 SET GLOBAL wait_timeout=28800 并写入 my.ini。") -ForegroundColor Yellow
+    } else {
+      Write-Host ("  [env] MySQL wait_timeout=" + $wtv + "s")
+    }
+  } catch { }
+}
 
 Stop-Named "nexadmin-server"; Stop-Named "mockmodel"; Start-Sleep -Seconds 1
 try {
@@ -94,6 +111,17 @@ try {
   Write-Host "`n=== 4i. contract-ragapi-admin.ps1 ===" -ForegroundColor Cyan
   & pwsh -File (Join-Path $PSScriptRoot "contract-ragapi-admin.ps1") -BaseUrl $Base -MockUrl $Mock
   $script:results += [pscustomobject]@{ Name = "contract-ragapi-admin"; Exit = $LASTEXITCODE }
+  Write-Host "`n=== 4j. contract-acl.ps1 ===" -ForegroundColor Cyan
+  & pwsh -File (Join-Path $PSScriptRoot "contract-acl.ps1") -BaseUrl $Base
+  $script:results += [pscustomobject]@{ Name = "contract-acl"; Exit = $LASTEXITCODE }
+
+  Write-Host "`n=== 4k. contract-chat.ps1 ===" -ForegroundColor Cyan
+  & pwsh -File (Join-Path $PSScriptRoot "contract-chat.ps1") -BaseUrl $Base
+  $script:results += [pscustomobject]@{ Name = "contract-chat"; Exit = $LASTEXITCODE }
+
+  Write-Host "`n=== 4l. contract-channel-api.ps1 ===" -ForegroundColor Cyan
+  & pwsh -File (Join-Path $PSScriptRoot "contract-channel-api.ps1") -BaseUrl $Base -MockUrl $Mock
+  $script:results += [pscustomobject]@{ Name = "contract-channel-api"; Exit = $LASTEXITCODE }
 
   Write-Host "`n=== 5. check-pages.ps1（静态审计）===" -ForegroundColor Cyan
   & pwsh -File (Join-Path $PSScriptRoot "check-pages.ps1")

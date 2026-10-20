@@ -31,20 +31,36 @@ async function dismissPopups(page) {
   }
 }
 
+// 冷启动 vite 依赖预构建时 React 水合可能把已填的表单重置为空，提交必然 400（"用户名或密码错误"）。
+// 这里先轮询直到输入值能被稳定写入并保持，再提交；并校验确实离开了登录页，否则重试。
+async function fillStable(page, sel, val) {
+  for (let i = 0; i < 12; i++) {
+    await page.fill(sel, val).catch(() => {});
+    const cur = await page.inputValue(sel).catch(() => '');
+    if (cur === val) return true;
+    await page.waitForTimeout(400);
+  }
+  return false;
+}
+
 async function login(page) {
   // 首屏可能撞上 vite 依赖预构建（首次加载很慢）：给足超时并允许重试一次，避免误判为失败。
   let lastErr = null;
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
     try {
       await page.goto(BASE + '/', { waitUntil: 'domcontentloaded', timeout: 90000 });
       await page.waitForSelector('input[name="username"]', { timeout: 60000 });
-      await page.fill('input[name="username"]', RAGV_USER);
-      await page.fill('input[name="password"]', RAGV_PASS);
+      await fillStable(page, 'input[name="username"]', RAGV_USER);
+      await fillStable(page, 'input[name="password"]', RAGV_PASS);
       await page.click('button[type="submit"]');
       await page.waitForFunction(() => !document.querySelector('input[name="password"]'), null, { timeout: 30000 }).catch(() => {});
       await page.waitForTimeout(2500);
       await dismissPopups(page);
-      return page.url();
+      const url = page.url();
+      if (url.indexOf('/login') < 0) return url;
+      lastErr = new Error('登录未成功，仍在登录页: ' + url);
+      console.log('  [login] 第 ' + attempt + ' 次未进入系统: ' + url);
+      await page.waitForTimeout(2500);
     } catch (e) {
       lastErr = e;
       console.log('  [login] 第 ' + attempt + ' 次失败: ' + String(e && e.message).slice(0, 160));
@@ -63,8 +79,18 @@ async function login(page) {
   page.on('requestfailed', r => failedReqs.push(r.url().replace(BASE, '') + ' :: ' + (r.failure() && r.failure().errorText)));
   page.on('response', r => { const u = r.url(); if (u.indexOf('/api/v1/') >= 0) apiCalls.push(r.status() + ' ' + u.replace(BASE, '')); });
 
+  const loginAttempts = [];
+  page.on('response', async r => {
+    const u = r.url();
+    if (u.indexOf('/auth/login') >= 0 && r.request().method() === 'POST') {
+      let lb = '';
+      try { lb = String(await r.text()).slice(0, 200); } catch (e) { lb = '(unreadable)'; }
+      loginAttempts.push(r.status() + ' ' + lb);
+    }
+  });
   const afterLogin = await login(page);
   console.log('URL after login: ' + afterLogin);
+  if (afterLogin.indexOf('/login') >= 0) console.log('  [login] 登录响应: ' + JSON.stringify(loginAttempts));
 
   const results = [];
   for (const r of ROUTES) {
@@ -208,7 +234,7 @@ async function login(page) {
 
   const bad = results.filter(x => x.error || x.bad);
   const uiFail = !!ui && (ui.error ? true : (ui.triggers.open !== true || ui.triggers.newButton !== true || ui.triggers.createdRow !== true || ui.triggers.fireOk !== true || !(ui.triggers.logs > 0) || ui.archive.tab !== true || ui.archive.runOk !== true || ui.leftoverAfterCleanup !== 0));
-  fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify({ afterLogin, results, chat, ui, consoleErrors, failedReqs, apiCalls }, null, 2));
+  fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify({ afterLogin, loginAttempts, results, chat, ui, consoleErrors, failedReqs, apiCalls }, null, 2));
   await browser.close();
   console.log('== verify-pages: pages=' + results.length + ' bad=' + bad.length + ' consoleErrors=' + consoleErrors.length + ' uiFail=' + (uiFail ? 1 : 0) + ' ==');
   process.exit(bad.length || consoleErrors.length || uiFail ? 1 : 0);

@@ -154,52 +154,92 @@ func (s *Service) Authenticate(ctx context.Context, bearer string) (*APIKey, con
 	return &k, tctx, nil
 }
 
-// checkQuota 校验每日上限：key.QuotaDaily 请求数 + biz_rag_quota 里的 key / tenant 维度上限。
+// checkQuota 校验每日上限：
+//   - key.QuotaDaily：该 key 当日已用请求数（计数落在 key 行上，跨天自动重置）；
+//   - biz_rag_quota：scope=key 用该 key 当日计数；scope=tenant 用租户当日用量汇总（biz_rag_usage_daily）。
+//
+// 为什么 key 维度不读日表：biz_rag_usage_daily 只按「天 + 来源 + 模型」聚合、没有 key 维度，
+// 拿租户汇总去卡单 key 上限会让新建的 key 被历史租户用量误伤——本函数修复的正是这一点。
 func (s *Service) checkQuota(ctx context.Context, k *APIKey) error {
 	today := nowUTC().Format("2006-01-02")
-	rows, err := ragusage.QueryRange(ctx, s.db, today, today)
-	if err != nil {
-		return nil // 读用量失败时放行（fail-open）
-	}
-	sum := ragusage.SumRows(rows)
-	if k.QuotaDaily > 0 && sum.Requests >= int64(k.QuotaDaily) {
+	keyReq, keyTok := keyUsedToday(k, today)
+	if k.QuotaDaily > 0 && keyReq >= int64(k.QuotaDaily) {
 		return ErrQuotaExceeded
 	}
 	var quotas []Quota
 	if err := s.db.WithContext(ctx).Where("enabled = ?", true).Find(&quotas).Error; err != nil {
+		return nil // 读配额失败时放行（fail-open）
+	}
+	if len(quotas) == 0 {
 		return nil
 	}
 	keyRef, tenantRef := k.ID.String(), k.TenantID.String()
+	var tenantSum ragusage.Sum
+	tenantLoaded := false
 	for i := range quotas {
 		q := quotas[i]
+		var usedReq, usedTok int64
 		switch q.Scope {
 		case ScopeKey:
 			if q.RefID != "" && q.RefID != keyRef {
 				continue
 			}
+			usedReq, usedTok = keyReq, keyTok
 		case ScopeTenant:
 			if q.RefID != "" && q.RefID != tenantRef {
 				continue
 			}
+			if !tenantLoaded {
+				rows, err := ragusage.QueryRange(ctx, s.db, today, today)
+				if err != nil {
+					return nil // 读用量失败时放行（fail-open）
+				}
+				tenantSum = ragusage.SumRows(rows)
+				tenantLoaded = true
+			}
+			usedReq, usedTok = tenantSum.Requests, tenantSum.TotalTokens
 		default:
-			continue
+			continue // user 维度暂未实现（见 README「配额口径」）
 		}
-		if q.DailyRequests > 0 && sum.Requests >= q.DailyRequests {
+		if q.DailyRequests > 0 && usedReq >= q.DailyRequests {
 			return ErrQuotaExceeded
 		}
-		if q.DailyTokens > 0 && sum.TotalTokens >= q.DailyTokens {
+		if q.DailyTokens > 0 && usedTok >= q.DailyTokens {
 			return ErrQuotaExceeded
 		}
 	}
 	return nil
 }
 
-// recordUsage 记录一次对外调用（按天 + 来源 + 模型聚合）并更新 last_used_at。
+// keyUsedToday 返回 key 当日已用（请求数、token 数）；used_day 不是当天即视为 0（跨天自动重置）。
+func keyUsedToday(k *APIKey, today string) (requests, tokens int64) {
+	if k == nil || k.UsedDay != today {
+		return 0, 0
+	}
+	return k.UsedRequests, k.UsedTokens
+}
+
+// recordUsage 记录一次对外调用：① 写租户级日表（天 + 来源 + 模型聚合）；
+// ② 在 key 行上累加「当日」请求数 / token 数（跨天从 1 起算），供 checkQuota 做单 key 限流。
 func (s *Service) recordUsage(ctx context.Context, k *APIKey, model string, prompt, completion int) {
 	_ = ragusage.Record(ctx, s.db, ragusage.Usage{
 		Source: "api", Model: model, PromptTokens: int64(prompt), CompletionTokens: int64(completion),
 	})
-	_ = s.db.WithContext(ctx).Model(&APIKey{}).Where("id = ?", int64(k.ID)).UpdateColumn("last_used_at", nowUTC()).Error
+	if k == nil || k.ID == 0 {
+		return
+	}
+	day := nowUTC().Format("2006-01-02")
+	total := int64(prompt + completion)
+	if total < 0 {
+		total = 0
+	}
+	// used_requests / used_tokens 必须排在 used_day 之前：MySQL 的 UPDATE 从左到右求值，
+	// 这样两列 CASE 读到的都是「更新前的 used_day」；PostgreSQL 一律用旧值，同样正确。
+	const upd = "UPDATE biz_rag_api_key SET " +
+		"used_requests = CASE WHEN used_day = ? THEN used_requests + 1 ELSE 1 END, " +
+		"used_tokens = CASE WHEN used_day = ? THEN used_tokens + ? ELSE ? END, " +
+		"used_day = ?, last_used_at = ? WHERE id = ?"
+	_ = s.db.WithContext(ctx).Exec(upd, day, day, total, total, day, nowUTC(), int64(k.ID)).Error
 }
 
 // Usage 返回 [start, end] 区间用量明细与汇总（按天字符串比较）。

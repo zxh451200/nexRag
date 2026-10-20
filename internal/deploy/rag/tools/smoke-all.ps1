@@ -84,7 +84,7 @@ try {
     if (-not (Test-Path (Join-Path $pwDir "node_modules\playwright-core"))) {
       Write-Host ("  [skip] 未找到 playwright-core 于 " + $pwDir + "（先 npm i playwright-core），跳过 verify-pages") -ForegroundColor Yellow
     } else {
-      & pwsh -File (Join-Path $PSScriptRoot "verify-pages.ps1") -ServerPort $ServerPort -SkipServerStart -Chat
+      & pwsh -File (Join-Path $PSScriptRoot "verify-pages.ps1") -ServerPort $ServerPort -SkipServerStart -Chat -Ui
       $script:results += [pscustomobject]@{ Name = "verify-pages"; Exit = $LASTEXITCODE }
     }
   }

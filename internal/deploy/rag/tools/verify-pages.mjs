@@ -103,14 +103,102 @@ async function login(page) {
     } catch (e) { chat = { error: String(e.message).slice(0, 200) }; }
   }
 
+  // 交互联调（可选，RAGV_UI=1）：触发器与归档管理界面（§26）
+  let ui = null;
+  if (process.env.RAGV_UI === '1') {
+    ui = { triggers: {}, archive: {} };
+    const seen = new Set();
+    page.on('response', r => {
+      const u = r.url();
+      if (u.indexOf('/api/v1/rag') >= 0) seen.add(r.request().method() + ' ' + u.replace(BASE, '').split('?')[0]);
+    });
+    // 直连后端登录，供清理界面测试产生的数据（dev server 已把 /api 代理到后端）
+    let token = '';
+    try {
+      const lr = await fetch(BASE + '/api/v1/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'password', username: RAGV_USER, password: RAGV_PASS }),
+      });
+      token = ((await lr.json()).data || {}).accessToken || '';
+    } catch (e) { /* 清理是尽力而为 */ }
+    const apiCall = (method, p, body) => fetch(BASE + '/api/v1' + p, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+
+    try {
+      await page.goto(BASE + '/ragorch', { waitUntil: 'domcontentloaded', timeout: 45000 });
+      await page.waitForTimeout(2000);
+      await dismissPopups(page);
+      await page.locator('button:has-text("触发器")').first().click({ timeout: 8000 });
+      await page.waitForTimeout(1800);
+      const list = page.locator('[role="dialog"]:has-text("工作流触发器")').first();
+      ui.triggers.open = (await list.count()) > 0 && (await list.isVisible().catch(() => false));
+      ui.triggers.newButton = (await list.locator('button:has-text("新建触发器")').count()) > 0;
+      // 用界面新建一个触发器（名称 + 目标工作流）
+      await list.locator('button:has-text("新建触发器")').first().click({ timeout: 8000 });
+      await page.waitForTimeout(1400);
+      const form = page.locator('[role="dialog"]').last();
+      await form.locator('input').first().fill('E2E界面触发器');
+      await form.locator('button[role="combobox"]').nth(1).click({ timeout: 8000 });
+      await page.waitForTimeout(800);
+      await page.locator('[role="option"]').first().click({ timeout: 8000 });
+      await page.waitForTimeout(600);
+      await form.locator('button:has-text("保存")').first().click({ timeout: 8000 });
+      await page.waitForTimeout(2600);
+      ui.triggers.createdRow = (await list.locator('text=E2E界面触发器').count().catch(() => 0)) > 0;
+      await page.screenshot({ path: path.join(OUT, 'ragorch-triggers.png'), fullPage: true });
+      // 手动触发第一条（真实 POST /ragorches/triggers/:id/fire）
+      await list.locator('button[aria-label="手动触发"]').first().click({ timeout: 8000 }).catch(() => {});
+      await page.waitForTimeout(2600);
+      ui.triggers.fireOk = (await page.locator('text=触发成功').count().catch(() => 0)) > 0;
+      // 触发记录（真实 GET /ragorches/triggers/:id/logs）
+      await list.locator('button[aria-label="触发记录"]').first().click({ timeout: 8000 }).catch(() => {});
+      await page.waitForTimeout(2200);
+      ui.triggers.logs = await page.locator('[role="dialog"]:has-text("触发记录")').last().locator('text=success').count().catch(() => 0);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(800);
+      // 归档页签（真实 GET stats + POST run）
+      await page.goto(BASE + '/ragchat', { waitUntil: 'domcontentloaded', timeout: 45000 });
+      await page.waitForTimeout(2000);
+      await dismissPopups(page);
+      await page.locator('[role="tab"]:has-text("归档")').first().click({ timeout: 8000 });
+      await page.waitForTimeout(2200);
+      ui.archive.tab = (await page.locator('text=已归档会话').count().catch(() => 0)) > 0;
+      await page.locator('button:has-text("执行归档")').first().click({ timeout: 8000 }).catch(() => {});
+      await page.waitForTimeout(2600);
+      ui.archive.runOk = (await page.locator('text=归档完成').count().catch(() => 0)) > 0;
+      await page.screenshot({ path: path.join(OUT, 'ragchat-archive.png'), fullPage: true });
+    } catch (e) { ui.error = String(e.message).slice(0, 200); }
+
+    // 清理：删掉界面测试创建的触发器，并复查确实清干净（断言，不留脏数据）
+    ui.leftoverAfterCleanup = -1;
+    try {
+      if (token) {
+        const l = await (await apiCall('GET', '/ragorches/triggers?page=1&pageSize=100')).json();
+        for (const t of (((l.data || {}).list) || [])) {
+          if (String(t.name).indexOf('E2E界面触发器') === 0) await apiCall('DELETE', '/ragorches/triggers/' + t.id);
+        }
+        const l2 = await (await apiCall('GET', '/ragorches/triggers?page=1&pageSize=100')).json();
+        ui.leftoverAfterCleanup = ((((l2.data || {}).list) || []).filter(x => String(x.name).indexOf('E2E界面触发器') === 0)).length;
+      } else {
+        ui.cleanupError = 'no token (login for cleanup failed)';
+      }
+    } catch (e) { ui.cleanupError = String(e.message).slice(0, 120); }
+    ui.apiCalls = [...seen];
+    console.log('  ui :: ' + JSON.stringify(ui));
+  }
   for (const x of results) console.log('  ' + x.route + ' :: len=' + x.textLen + ' bad=' + x.bad + ' api=' + ((x.api || []).length) + (x.error ? (' ERR=' + x.error) : ''));
   if (chat) console.log('  chat :: ' + JSON.stringify(chat));
   console.log('consoleErrors=' + consoleErrors.length + ' failedReqs=' + failedReqs.length);
   for (const e of consoleErrors.slice(0, 8)) console.log('  CE: ' + e);
 
   const bad = results.filter(x => x.error || x.bad);
-  fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify({ afterLogin, results, chat, consoleErrors, failedReqs, apiCalls }, null, 2));
+  const uiFail = !!ui && (ui.error ? true : (ui.triggers.open !== true || ui.triggers.newButton !== true || ui.triggers.createdRow !== true || ui.triggers.fireOk !== true || !(ui.triggers.logs > 0) || ui.archive.tab !== true || ui.archive.runOk !== true || ui.leftoverAfterCleanup !== 0));
+  fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify({ afterLogin, results, chat, ui, consoleErrors, failedReqs, apiCalls }, null, 2));
   await browser.close();
-  console.log('== verify-pages: pages=' + results.length + ' bad=' + bad.length + ' consoleErrors=' + consoleErrors.length + ' ==');
-  process.exit(bad.length || consoleErrors.length ? 1 : 0);
+  console.log('== verify-pages: pages=' + results.length + ' bad=' + bad.length + ' consoleErrors=' + consoleErrors.length + ' uiFail=' + (uiFail ? 1 : 0) + ' ==');
+  process.exit(bad.length || consoleErrors.length || uiFail ? 1 : 0);
 })();

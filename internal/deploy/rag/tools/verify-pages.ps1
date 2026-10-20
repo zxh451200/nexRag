@@ -11,6 +11,7 @@ param(
   [string]$PlaywrightDir = "$env:TEMP\ragpw",
   [string]$OutDir,
   [switch]$Chat,
+  [switch]$Ui,
   [switch]$SkipServerStart
 )
 $ErrorActionPreference = "Stop"
@@ -81,6 +82,7 @@ $env:RAGV_BASE = "http://127.0.0.1:$VitePort"
 $env:RAGV_OUT = $OutDir
 $env:RAGV_CHROME = if ($env:RAGV_CHROME) { $env:RAGV_CHROME } else { "C:\Program Files\Google\Chrome\Application\chrome.exe" }
 if ($Chat) { $env:RAGV_CHAT = "1" }
+if ($Ui) { $env:RAGV_UI = "1" }
 Push-Location $PlaywrightDir
 node $pwScript
 $code = $LASTEXITCODE

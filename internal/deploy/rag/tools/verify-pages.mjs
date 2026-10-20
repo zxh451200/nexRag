@@ -32,15 +32,26 @@ async function dismissPopups(page) {
 }
 
 async function login(page) {
-  await page.goto(BASE + '/', { waitUntil: 'domcontentloaded', timeout: 60000 });
-  await page.waitForSelector('input[name="username"]', { timeout: 30000 });
-  await page.fill('input[name="username"]', RAGV_USER);
-  await page.fill('input[name="password"]', RAGV_PASS);
-  await page.click('button[type="submit"]');
-  await page.waitForFunction(() => !document.querySelector('input[name="password"]'), null, { timeout: 30000 }).catch(() => {});
-  await page.waitForTimeout(2500);
-  await dismissPopups(page);
-  return page.url();
+  // 首屏可能撞上 vite 依赖预构建（首次加载很慢）：给足超时并允许重试一次，避免误判为失败。
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      await page.goto(BASE + '/', { waitUntil: 'domcontentloaded', timeout: 90000 });
+      await page.waitForSelector('input[name="username"]', { timeout: 60000 });
+      await page.fill('input[name="username"]', RAGV_USER);
+      await page.fill('input[name="password"]', RAGV_PASS);
+      await page.click('button[type="submit"]');
+      await page.waitForFunction(() => !document.querySelector('input[name="password"]'), null, { timeout: 30000 }).catch(() => {});
+      await page.waitForTimeout(2500);
+      await dismissPopups(page);
+      return page.url();
+    } catch (e) {
+      lastErr = e;
+      console.log('  [login] 第 ' + attempt + ' 次失败: ' + String(e && e.message).slice(0, 160));
+      await page.waitForTimeout(2000);
+    }
+  }
+  throw lastErr;
 }
 
 (async () => {
@@ -201,4 +212,7 @@ async function login(page) {
   await browser.close();
   console.log('== verify-pages: pages=' + results.length + ' bad=' + bad.length + ' consoleErrors=' + consoleErrors.length + ' uiFail=' + (uiFail ? 1 : 0) + ' ==');
   process.exit(bad.length || consoleErrors.length || uiFail ? 1 : 0);
-})();
+})().catch((e) => {
+  console.log('FATAL ' + String((e && e.stack) || e));
+  process.exit(1);
+});

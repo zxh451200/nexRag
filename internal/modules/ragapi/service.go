@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"nextrag--git/core/response"
 	"nextrag--git/core/tenant"
@@ -156,12 +157,14 @@ func (s *Service) Authenticate(ctx context.Context, bearer string) (*APIKey, con
 
 // checkQuota 校验每日上限：
 //   - key.QuotaDaily：该 key 当日已用请求数（计数落在 key 行上，跨天自动重置）；
-//   - biz_rag_quota：scope=key 用该 key 当日计数；scope=tenant 用租户当日用量汇总（biz_rag_usage_daily）。
+//   - biz_rag_quota：scope=key 用该 key 当日计数；scope=tenant 用租户当日用量汇总（biz_rag_usage_daily）；
+//     scope=user 用该 user 当日计数（biz_rag_user_usage，userRef 取自请求体 user 字段）。
 //
-// 为什么 key 维度不读日表：biz_rag_usage_daily 只按「天 + 来源 + 模型」聚合、没有 key 维度，
-// 拿租户汇总去卡单 key 上限会让新建的 key 被历史租户用量误伤——本函数修复的正是这一点。
-func (s *Service) checkQuota(ctx context.Context, k *APIKey) error {
+// 为什么 key / user 维度不读日表：biz_rag_usage_daily 只按「天 + 来源 + 模型」聚合、没有 key / user 维度，
+// 拿租户汇总去卡单 key / 单 user 上限会让新建的 key / 新 user 被历史租户用量误伤——本函数修复的正是这一点。
+func (s *Service) checkQuota(ctx context.Context, k *APIKey, userRef string) error {
 	today := nowUTC().Format("2006-01-02")
+	userRef = strings.TrimSpace(userRef)
 	keyReq, keyTok := keyUsedToday(k, today)
 	if k.QuotaDaily > 0 && keyReq >= int64(k.QuotaDaily) {
 		return ErrQuotaExceeded
@@ -176,6 +179,8 @@ func (s *Service) checkQuota(ctx context.Context, k *APIKey) error {
 	keyRef, tenantRef := k.ID.String(), k.TenantID.String()
 	var tenantSum ragusage.Sum
 	tenantLoaded := false
+	var userUsage UserUsage
+	userLoaded := false
 	for i := range quotas {
 		q := quotas[i]
 		var usedReq, usedTok int64
@@ -198,8 +203,22 @@ func (s *Service) checkQuota(ctx context.Context, k *APIKey) error {
 				tenantLoaded = true
 			}
 			usedReq, usedTok = tenantSum.Requests, tenantSum.TotalTokens
+		case ScopeUser:
+			// 请求未带 user（userRef 为空）视为不参与 user 维度；配额按 refId 锁定目标 user。
+			if userRef == "" || (q.RefID != "" && q.RefID != userRef) {
+				continue
+			}
+			if !userLoaded {
+				// 用 Find（结构体目标）而非 First，避免"无当日计数"时打出 record not found 日志。
+				var row UserUsage
+				if err := s.db.WithContext(ctx).Where("day = ? AND user_ref = ?", today, userRef).Limit(1).Find(&row).Error; err != nil {
+					return nil // 读用量失败时放行（fail-open）
+				}
+				userUsage, userLoaded = row, true
+			}
+			usedReq, usedTok = userUsage.Requests, userUsage.Tokens
 		default:
-			continue // user 维度暂未实现（见 README「配额口径」）
+			continue
 		}
 		if q.DailyRequests > 0 && usedReq >= q.DailyRequests {
 			return ErrQuotaExceeded
@@ -220,18 +239,20 @@ func keyUsedToday(k *APIKey, today string) (requests, tokens int64) {
 }
 
 // recordUsage 记录一次对外调用：① 写租户级日表（天 + 来源 + 模型聚合）；
-// ② 在 key 行上累加「当日」请求数 / token 数（跨天从 1 起算），供 checkQuota 做单 key 限流。
-func (s *Service) recordUsage(ctx context.Context, k *APIKey, model string, prompt, completion int) {
+// ② 在 key 行上累加「当日」请求数 / token 数（跨天从 1 起算），供 checkQuota 做单 key 限流；
+// ③ userRef 非空时在 biz_rag_user_usage 上按「天 + user_ref」累加，供 checkQuota 做 scope=user 限流。
+func (s *Service) recordUsage(ctx context.Context, k *APIKey, userRef, model string, prompt, completion int) {
 	_ = ragusage.Record(ctx, s.db, ragusage.Usage{
 		Source: "api", Model: model, PromptTokens: int64(prompt), CompletionTokens: int64(completion),
 	})
-	if k == nil || k.ID == 0 {
-		return
-	}
 	day := nowUTC().Format("2006-01-02")
 	total := int64(prompt + completion)
 	if total < 0 {
 		total = 0
+	}
+	s.recordUserUsage(ctx, userRef, day, total)
+	if k == nil || k.ID == 0 {
+		return
 	}
 	// used_requests / used_tokens 必须排在 used_day 之前：MySQL 的 UPDATE 从左到右求值，
 	// 这样两列 CASE 读到的都是「更新前的 used_day」；PostgreSQL 一律用旧值，同样正确。
@@ -240,6 +261,24 @@ func (s *Service) recordUsage(ctx context.Context, k *APIKey, model string, prom
 		"used_tokens = CASE WHEN used_day = ? THEN used_tokens + ? ELSE ? END, " +
 		"used_day = ?, last_used_at = ? WHERE id = ?"
 	_ = s.db.WithContext(ctx).Exec(upd, day, day, total, total, day, nowUTC(), int64(k.ID)).Error
+}
+
+// recordUserUsage 按 (tenant_id, day, user_ref) upsert 累加某 user 的当日请求 / token 数；
+// userRef 为空（请求未带 user）时不记录。OnConflict 口径与 internal/ragusage.Record 一致。
+func (s *Service) recordUserUsage(ctx context.Context, userRef, day string, tokens int64) {
+	userRef = strings.TrimSpace(userRef)
+	if userRef == "" {
+		return
+	}
+	row := UserUsage{Day: day, UserRef: userRef, Requests: 1, Tokens: tokens}
+	_ = s.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "tenant_id"}, {Name: "day"}, {Name: "user_ref"}},
+		DoUpdates: clause.Assignments(map[string]any{
+			"requests":   gorm.Expr("requests + ?", 1),
+			"tokens":     gorm.Expr("tokens + ?", tokens),
+			"updated_at": nowUTC(),
+		}),
+	}).Create(&row).Error
 }
 
 // Usage 返回 [start, end] 区间用量明细与汇总（按天字符串比较）。

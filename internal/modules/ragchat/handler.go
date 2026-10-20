@@ -136,7 +136,7 @@ func (h *Handler) Stream(c *gin.Context) {
 
 	// 落库用不带取消的 context，保证客户端断开也能保存已产生的问答。
 	pctx := context.WithoutCancel(ctx)
-	if _, err := h.svc.appendMessage(pctx, conv.ID, RoleUser, question, "[]", guardHit, 0, 0); err != nil {
+	if _, err := h.svc.appendMessage(pctx, conv.ID, RoleUser, question, "[]", guardHit, "", 0, 0, 0); err != nil {
 		response.Fail(c, err)
 		return
 	}
@@ -206,7 +206,7 @@ loop:
 	}
 	ans := res.ans
 	citJSON, _ := json.Marshal(ans.Citations)
-	msg, err := h.svc.appendMessage(pctx, conv.ID, RoleAssistant, ans.Content, string(citJSON), "", ragusage.Estimate(ans.Content), int(time.Since(start).Milliseconds()))
+	msg, err := h.svc.appendMessage(pctx, conv.ID, RoleAssistant, ans.Content, string(citJSON), "", question, topCitationScore(ans.Citations), ragusage.Estimate(ans.Content), int(time.Since(start).Milliseconds()))
 	if err != nil {
 		send("citations", ans.Citations)
 		send("error", gin.H{"message": "save failed"})
@@ -313,4 +313,15 @@ func (h *Handler) DeletePrompt(c *gin.Context) {
 	if id, ok := paramID(c); ok {
 		respond(c, nil, h.svc.DeletePrompts(c.Request.Context(), []idgen.ID{id}))
 	}
+}
+
+// topCitationScore 返回回答引用的最高检索分（无引用时为 0），供知识缺口分析判断「低分 / 未命中」。
+func topCitationScore(citations []ragpipeline.Citation) float64 {
+	var top float64
+	for _, c := range citations {
+		if c.Score > top {
+			top = c.Score
+		}
+	}
+	return top
 }

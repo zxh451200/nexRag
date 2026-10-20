@@ -59,6 +59,8 @@ type Message struct {
 	Citations       string   `gorm:"column:citations"` // JSON 数组文本
 	Tokens          int      `gorm:"column:tokens"`
 	LatencyMs       int      `gorm:"column:latency_ms"`
+	Question        string   `gorm:"column:question"`  // 该回答对应的用户问题（供 ragops 知识缺口分析）
+	TopScore        float64  `gorm:"column:top_score"` // 该回答的最高检索分（0 = 无引用 / 未命中）
 	Feedback        string   `gorm:"column:feedback"`
 	FeedbackComment string   `gorm:"column:feedback_comment"`
 	GuardHit        string   `gorm:"column:guard_hit"`

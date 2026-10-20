@@ -43,6 +43,17 @@ curl https://<host>/api/v1/v1/rerank \
 ```
 返回 `{model,results:[{index,relevance_score}]}`。
 
+## 配额口径
+
+`biz_rag_quota` 按维度设置每日上限（`daily_requests` / `daily_tokens`，0 = 不限）：
+
+- `key`：按该 API Key 当日计数（落在 `biz_rag_api_key.used_*`，跨天自动重置）。
+- `tenant`：按租户当日用量汇总（读 `biz_rag_usage_daily`）。
+- `user`：按请求体 `user` 字段标识的 user 当日计数（落在 `biz_rag_user_usage`）。
+  `ref_id` 非空时只卡该 user；请求未带 `user` 视为不参与 user 维度。
+
+三个维度独立累加，任一超限即返回 429 `quota_exceeded`；读用量失败时放行（fail-open）。
+
 ## 错误
 
 OpenAI 风格 `{"error":{"message","type","code"}}`：401 invalid_api_key、403 insufficient_scope/key_forbidden、429 quota_exceeded、400 bad_request、502 upstream_error。

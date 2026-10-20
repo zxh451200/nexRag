@@ -67,7 +67,7 @@ func TestQuotaSemanticsMySQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("gorm open: %v", err)
 	}
-	for _, name := range []string{"007_ragapi.sql", "012_ragusage.sql", "022_ragapi_key_quota.sql"} {
+	for _, name := range []string{"007_ragapi.sql", "012_ragusage.sql", "022_ragapi_key_quota.sql", "025_ragapi_user_usage.sql"} {
 		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "migrations", "business", "mysql", name))
 		if err != nil {
 			t.Fatalf("read %s: %v", name, err)
@@ -113,21 +113,21 @@ func TestQuotaSemanticsMySQL(t *testing.T) {
 
 	// ① 新 key（quotaDaily=2）不应被租户历史用量误伤
 	k1 := newKey(910001, 2)
-	if err := svc.checkQuota(ctx, &k1); err != nil {
+	if err := svc.checkQuota(ctx, &k1, ""); err != nil {
 		t.Fatalf("[regression] 新 key 被租户历史用量误伤: %v", err)
 	}
 	// ② 第 1、2 次放行，第 3 次拒绝
-	svc.recordUsage(ctx, &k1, "m", 10, 5)
+	svc.recordUsage(ctx, &k1, "", "m", 10, 5)
 	got := reload(k1.ID)
 	if got.UsedDay != today || got.UsedRequests != 1 || got.UsedTokens != 15 {
 		t.Fatalf("计数错误: used_day=%q used_requests=%d used_tokens=%d, want %q/1/15", got.UsedDay, got.UsedRequests, got.UsedTokens, today)
 	}
-	if err := svc.checkQuota(ctx, &got); err != nil {
+	if err := svc.checkQuota(ctx, &got, ""); err != nil {
 		t.Fatalf("第 2 次应放行: %v", err)
 	}
-	svc.recordUsage(ctx, &got, "m", 1, 1)
+	svc.recordUsage(ctx, &got, "", "m", 1, 1)
 	got = reload(k1.ID)
-	if err := svc.checkQuota(ctx, &got); !errors.Is(err, ErrQuotaExceeded) {
+	if err := svc.checkQuota(ctx, &got, ""); !errors.Is(err, ErrQuotaExceeded) {
 		t.Fatalf("第 3 次应被拒（quotaDaily=2），got %v", err)
 	}
 	// ③ 跨天重置：把 used_day 改成旧日期后视为 0
@@ -135,10 +135,10 @@ func TestQuotaSemanticsMySQL(t *testing.T) {
 		t.Fatalf("reset used_day: %v", err)
 	}
 	got = reload(k1.ID)
-	if err := svc.checkQuota(ctx, &got); err != nil {
+	if err := svc.checkQuota(ctx, &got, ""); err != nil {
 		t.Fatalf("跨天应放行: %v", err)
 	}
-	svc.recordUsage(ctx, &got, "m", 2, 0)
+	svc.recordUsage(ctx, &got, "", "m", 2, 0)
 	got = reload(k1.ID)
 	if got.UsedDay != today || got.UsedRequests != 1 || got.UsedTokens != 2 {
 		t.Fatalf("跨天重置后应从 1 起算: used_day=%q used_requests=%d used_tokens=%d", got.UsedDay, got.UsedRequests, got.UsedTokens)
@@ -150,11 +150,11 @@ func TestQuotaSemanticsMySQL(t *testing.T) {
 	if err := db.Create(&keyQuota).Error; err != nil {
 		t.Fatalf("create key quota: %v", err)
 	}
-	if err := svc.checkQuota(ctx, &got); !errors.Is(err, ErrQuotaExceeded) {
+	if err := svc.checkQuota(ctx, &got, ""); !errors.Is(err, ErrQuotaExceeded) {
 		t.Fatalf("目标 key 已达 scope=key 上限应被拒, got %v", err)
 	}
 	k2 := newKey(910002, 0)
-	if err := svc.checkQuota(ctx, &k2); err != nil {
+	if err := svc.checkQuota(ctx, &k2, ""); err != nil {
 		t.Fatalf("非目标 key 不应受影响: %v", err)
 	}
 	// ⑤ scope=tenant 用租户汇总（种子 500 次 > 上限 100）
@@ -166,8 +166,44 @@ func TestQuotaSemanticsMySQL(t *testing.T) {
 	if err := db.Create(&tenantQuota).Error; err != nil {
 		t.Fatalf("create tenant quota: %v", err)
 	}
-	if err := svc.checkQuota(ctx, &k2); !errors.Is(err, ErrQuotaExceeded) {
+	if err := svc.checkQuota(ctx, &k2, ""); !errors.Is(err, ErrQuotaExceeded) {
 		t.Fatalf("租户汇总超限应被拒, got %v", err)
+	}
+
+	// ⑥ scope=user 只作用于目标 user：第 1 次放行、第 2 次拒绝；不同 user 不受影响
+	if err := db.Where("id = ?", int64(tenantQuota.ID)).Delete(&Quota{}).Error; err != nil {
+		t.Fatalf("delete tenant quota: %v", err)
+	}
+	const userRef = "u-1001"
+	userQuota := Quota{TenantModel: database.TenantModel{PlatformModel: database.PlatformModel{ID: idgen.ID(920003)}, TenantID: tenantID},
+		Scope: ScopeUser, RefID: userRef, DailyRequests: 1, Enabled: true}
+	if err := db.Create(&userQuota).Error; err != nil {
+		t.Fatalf("create user quota: %v", err)
+	}
+	// 请求未带 user → 不参与 user 维度，放行
+	if err := svc.checkQuota(ctx, &k2, ""); err != nil {
+		t.Fatalf("userRef 为空应跳过 user 维度: %v", err)
+	}
+	// 目标 user 首次调用（尚无当日计数）应在配额内
+	if err := svc.checkQuota(ctx, &k2, userRef); err != nil {
+		t.Fatalf("user 首次调用应在配额内: %v", err)
+	}
+	// 记录一次后，同一 user 第二次应被拒（dailyRequests=1）
+	svc.recordUsage(ctx, &k2, userRef, "m", 3, 1)
+	if err := svc.checkQuota(ctx, &k2, userRef); !errors.Is(err, ErrQuotaExceeded) {
+		t.Fatalf("user 第二次应被拒（dailyRequests=1），got %v", err)
+	}
+	// 不同 user 不受影响
+	if err := svc.checkQuota(ctx, &k2, "u-other"); err != nil {
+		t.Fatalf("不同 user 不应受影响: %v", err)
+	}
+	// 计数应落在 biz_rag_user_usage（tokens = prompt + completion = 4）
+	var uu UserUsage
+	if err := db.Where("day = ? AND user_ref = ?", today, userRef).Take(&uu).Error; err != nil {
+		t.Fatalf("read biz_rag_user_usage: %v", err)
+	}
+	if uu.Requests != 1 || uu.Tokens != 4 {
+		t.Fatalf("user usage 计数错误: requests=%d tokens=%d, want 1/4", uu.Requests, uu.Tokens)
 	}
 }
 

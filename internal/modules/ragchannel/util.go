@@ -225,8 +225,8 @@ func dingtalkVerify(timestamp, secret, sign string) bool {
 }
 
 // feishuSign 计算飞书事件回调签名：hex(sha256(timestamp + nonce + encryptKey + body))。
-// 依据飞书开放平台「事件订阅 - 签名校验」口径（X-Lark-Signature）；不做 AES 解密，
-// 仅做基本校验，密文事件体（encrypt 字段）暂不解密（见报告 TODO）。
+// 依据飞书开放平台「事件订阅 - 签名校验」口径（X-Lark-Signature）。
+// 密文事件体（encrypt 字段）由 feishuDecrypt 解密后再处理（见 callback.go 的飞书回调）。
 func feishuSign(timestamp, nonce, encryptKey, body string) string {
 	sum := sha256.Sum256([]byte(timestamp + nonce + encryptKey + body))
 	return hex.EncodeToString(sum[:])

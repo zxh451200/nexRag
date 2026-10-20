@@ -1,5 +1,5 @@
 // Package ragapi 提供 OpenAI 兼容的对外 API（/api/v1/v1/...）与控制面的 API Key / 配额管理。
-// 表 biz_rag_api_key、biz_rag_quota；用量走 internal/ragusage 的 biz_rag_usage_daily。
+// 表 biz_rag_api_key、biz_rag_quota、biz_rag_user_usage；用量走 internal/ragusage 的 biz_rag_usage_daily。
 package ragapi
 
 import (
@@ -55,3 +55,15 @@ type Quota struct {
 
 // TableName 指定表名。
 func (Quota) TableName() string { return "biz_rag_quota" }
+
+// UserUsage 对应表 biz_rag_user_usage。
+type UserUsage struct {
+	database.TenantModel
+	Day      string `gorm:"column:day"`
+	UserRef  string `gorm:"column:user_ref"`
+	Requests int64  `gorm:"column:requests"`
+	Tokens   int64  `gorm:"column:tokens"`
+}
+
+// TableName 指定表名。
+func (UserUsage) TableName() string { return "biz_rag_user_usage" }

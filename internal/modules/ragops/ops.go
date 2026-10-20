@@ -258,7 +258,7 @@ func (s *Service) CreateGap(ctx context.Context, f GapForm) (*GapView, error) {
 	return &v, nil
 }
 
-// AnalyzeGaps 扫描低分 / 未命中的 biz_rag_message，按天聚合生成缺口行；表不可用时给出提示（未联调）。
+// AnalyzeGaps 扫描低分 / 未命中（无引用）的助手回答，按天聚合生成缺口行；表不可用时给出提示。
 func (s *Service) AnalyzeGaps(ctx context.Context) (*GapAnalyzeResult, error) {
 	tid, _ := tenant.From(ctx)
 	var rows []struct {
@@ -266,9 +266,11 @@ func (s *Service) AnalyzeGaps(ctx context.Context) (*GapAnalyzeResult, error) {
 		Hits     int64   `gorm:"column:hits"`
 		TopScore float64 `gorm:"column:top_score"`
 	}
+	// biz_rag_message 无 score 列：答案行由 ragchat 写入 question 与 top_score（见迁移 026）。
+	// 低分（<0.5）与未命中（top_score = 0，无引用）都算缺口；question 为空的行天然被排除。
 	err := s.db.WithContext(ctx).Table("biz_rag_message").
-		Select("question AS question, COUNT(*) AS hits, COALESCE(MAX(score),0) AS top_score").
-		Where("tenant_id = ? AND (score IS NULL OR score < ?)", int64(tid), 0.5).
+		Select("question AS question, COUNT(*) AS hits, COALESCE(MAX(top_score),0) AS top_score").
+		Where("tenant_id = ? AND question <> '' AND top_score < ?", int64(tid), 0.5).
 		Group("question").Order("hits DESC").Limit(500).Scan(&rows).Error
 	if err != nil {
 		return &GapAnalyzeResult{Note: "biz_rag_message 不可用，未自动生成缺口（可手动登记）：" + err.Error()}, nil

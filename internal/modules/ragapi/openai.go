@@ -23,11 +23,13 @@ type chatRequest struct {
 	Model    string        `json:"model"`
 	Messages []chatMessage `json:"messages"`
 	Stream   bool          `json:"stream"`
+	User     string        `json:"user"`
 }
 
 type embeddingRequest struct {
 	Model string          `json:"model"`
 	Input json.RawMessage `json:"input"` // 字符串或字符串数组
+	User  string          `json:"user"`
 }
 
 type rerankRequest struct {
@@ -35,6 +37,7 @@ type rerankRequest struct {
 	Query     string   `json:"query"`
 	Documents []string `json:"documents"`
 	TopN      int      `json:"top_n"`
+	User      string   `json:"user"`
 }
 
 // openaiError 以 OpenAI 风格返回错误（{"error":{"message","type","code"}}）。

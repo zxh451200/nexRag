@@ -205,13 +205,13 @@ func (h *Handler) ChatCompletions(c *gin.Context) {
 		openaiError(c, http.StatusForbidden, "api key has no chat scope", "permission_error", "insufficient_scope")
 		return
 	}
-	if err := h.svc.checkQuota(tctx, k); err != nil {
-		openaiError(c, http.StatusTooManyRequests, "daily quota exceeded", "rate_limit_error", "quota_exceeded")
-		return
-	}
 	var body chatRequest
 	if err := c.ShouldBindJSON(&body); err != nil {
 		openaiError(c, http.StatusBadRequest, "invalid request body", "invalid_request_error", "bad_request")
+		return
+	}
+	if err := h.svc.checkQuota(tctx, k, body.User); err != nil {
+		openaiError(c, http.StatusTooManyRequests, "daily quota exceeded", "rate_limit_error", "quota_exceeded")
 		return
 	}
 	question, history, system := splitMessages(body.Messages)
@@ -222,7 +222,7 @@ func (h *Handler) ChatCompletions(c *gin.Context) {
 	model := firstNonEmpty(body.Model, k.Model)
 	req := ragpipeline.Request{KBIDs: parseKBIDs(k.KBIDs), Question: question, History: history, SystemPrompt: system}
 	if body.Stream {
-		h.chatStream(c, tctx, k, model, req)
+		h.chatStream(c, tctx, k, body.User, model, req)
 		return
 	}
 	ans, err := ragpipeline.Ask(tctx, ragpipeline.Deps{DB: h.svc.db}, req)
@@ -231,7 +231,7 @@ func (h *Handler) ChatCompletions(c *gin.Context) {
 		return
 	}
 	prompt, completion := ragusage.Estimate(question), ragusage.Estimate(ans.Content)
-	h.svc.recordUsage(tctx, k, model, prompt, completion)
+	h.svc.recordUsage(tctx, k, body.User, model, prompt, completion)
 	c.JSON(http.StatusOK, gin.H{
 		"id": chatID(), "object": "chat.completion", "created": time.Now().Unix(), "model": model,
 		"choices": []gin.H{{
@@ -243,7 +243,7 @@ func (h *Handler) ChatCompletions(c *gin.Context) {
 	})
 }
 
-func (h *Handler) chatStream(c *gin.Context, ctx context.Context, k *APIKey, model string, req ragpipeline.Request) {
+func (h *Handler) chatStream(c *gin.Context, ctx context.Context, k *APIKey, userRef, model string, req ragpipeline.Request) {
 	w := c.Writer
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -275,7 +275,7 @@ func (h *Handler) chatStream(c *gin.Context, ctx context.Context, k *APIKey, mod
 	writeChunk("", "stop")
 	fmt.Fprint(w, "data: [DONE]\n\n")
 	w.Flush()
-	h.svc.recordUsage(ctx, k, model, ragusage.Estimate(req.Question), ragusage.Estimate(ans.Content))
+	h.svc.recordUsage(ctx, k, userRef, model, ragusage.Estimate(req.Question), ragusage.Estimate(ans.Content))
 }
 
 // Embeddings POST /v1/embeddings
@@ -289,13 +289,13 @@ func (h *Handler) Embeddings(c *gin.Context) {
 		openaiError(c, http.StatusForbidden, "api key has no embeddings scope", "permission_error", "insufficient_scope")
 		return
 	}
-	if err := h.svc.checkQuota(tctx, k); err != nil {
-		openaiError(c, http.StatusTooManyRequests, "daily quota exceeded", "rate_limit_error", "quota_exceeded")
-		return
-	}
 	var body embeddingRequest
 	if err := c.ShouldBindJSON(&body); err != nil {
 		openaiError(c, http.StatusBadRequest, "invalid request body", "invalid_request_error", "bad_request")
+		return
+	}
+	if err := h.svc.checkQuota(tctx, k, body.User); err != nil {
+		openaiError(c, http.StatusTooManyRequests, "daily quota exceeded", "rate_limit_error", "quota_exceeded")
 		return
 	}
 	inputs, err := parseEmbeddingInput(body.Input)
@@ -322,7 +322,7 @@ func (h *Handler) Embeddings(c *gin.Context) {
 		tokens += ragusage.Estimate(s)
 	}
 	model := firstNonEmpty(body.Model, cfg.Model)
-	h.svc.recordUsage(tctx, k, model, tokens, 0)
+	h.svc.recordUsage(tctx, k, body.User, model, tokens, 0)
 	c.JSON(http.StatusOK, gin.H{
 		"object": "list", "data": data, "model": model,
 		"usage": gin.H{"prompt_tokens": tokens, "total_tokens": tokens},
@@ -340,13 +340,13 @@ func (h *Handler) Rerank(c *gin.Context) {
 		openaiError(c, http.StatusForbidden, "api key has no rerank scope", "permission_error", "insufficient_scope")
 		return
 	}
-	if err := h.svc.checkQuota(tctx, k); err != nil {
-		openaiError(c, http.StatusTooManyRequests, "daily quota exceeded", "rate_limit_error", "quota_exceeded")
-		return
-	}
 	var body rerankRequest
 	if err := c.ShouldBindJSON(&body); err != nil {
 		openaiError(c, http.StatusBadRequest, "invalid request body", "invalid_request_error", "bad_request")
+		return
+	}
+	if err := h.svc.checkQuota(tctx, k, body.User); err != nil {
+		openaiError(c, http.StatusTooManyRequests, "daily quota exceeded", "rate_limit_error", "quota_exceeded")
 		return
 	}
 	if strings.TrimSpace(body.Query) == "" || len(body.Documents) == 0 {
@@ -368,6 +368,6 @@ func (h *Handler) Rerank(c *gin.Context) {
 		results[i] = gin.H{"index": hits[i].Index, "relevance_score": hits[i].Score}
 	}
 	model := firstNonEmpty(body.Model, cfg.Model)
-	h.svc.recordUsage(tctx, k, model, ragusage.Estimate(body.Query), 0)
+	h.svc.recordUsage(tctx, k, body.User, model, ragusage.Estimate(body.Query), 0)
 	c.JSON(http.StatusOK, gin.H{"model": model, "results": results})
 }

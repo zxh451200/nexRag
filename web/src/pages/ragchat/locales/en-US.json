@@ -22,7 +22,7 @@
     "handoffDone": "Ticket created",
     "guardHit": "Guard hit",
     "deleteConfirm": "Delete this conversation?",
-    "tabs": { "chat": "Chat", "prompts": "Prompts", "tickets": "Tickets" },
+    "tabs": { "chat": "Chat", "prompts": "Prompts", "tickets": "Tickets", "archive": "Archive" },
     "action": { "add": "Add", "edit": "Edit" },
     "field": {
       "name": "Name",
@@ -37,6 +37,18 @@
       "createdAt": "Created at"
     },
     "ticket": { "open": "Open", "processing": "Processing", "closed": "Closed" },
+    "archive": {
+      "note": "Archiving moves older conversation messages into the archive table; purge after the retention window. Scheduled archiving is controlled by env NEXRAG_ARCHIVE_INTERVAL_SEC.",
+      "archivedConversations": "Archived conversations",
+      "archivedMessages": "Archived messages",
+      "liveMessages": "Live messages",
+      "beforeDays": "Archive older than (days)",
+      "run": "Run archive",
+      "keepDays": "Retention (days)",
+      "purge": "Purge expired",
+      "runOk": "Archive done",
+      "purgeOk": "Purge done"
+    },
     "validation": { "nameRequired": "Name is required" }
   }
 }

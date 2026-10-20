@@ -281,3 +281,51 @@ export async function streamChat(
     }
   }
 }
+// ---------- 会话归档 ----------
+
+export interface ArchiveStats {
+  archivedConversations: number
+  archivedMessages: number
+  liveMessages: number
+}
+
+export interface ArchiveRunForm {
+  beforeDays: number
+  limit?: number
+}
+
+export interface ArchiveRunResult {
+  conversations: number
+  messages: number
+}
+
+export interface ArchivePurgeForm {
+  keepDays: number
+}
+
+export interface ArchivePurgeResult {
+  purged: number
+}
+
+export function useArchiveStats() {
+  return useQuery({
+    queryKey: [...KEY, 'archive-stats'],
+    queryFn: () => api.get<ArchiveStats>('/ragchats/archive/stats'),
+  })
+}
+
+export function useRunArchive() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (data: ArchiveRunForm) => api.post<ArchiveRunResult>('/ragchats/archive/run', data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [...KEY, 'archive-stats'] }),
+  })
+}
+
+export function usePurgeArchive() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (data: ArchivePurgeForm) => api.post<ArchivePurgeResult>('/ragchats/archive/purge', data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [...KEY, 'archive-stats'] }),
+  })
+}

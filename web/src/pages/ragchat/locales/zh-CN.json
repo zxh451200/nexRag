@@ -22,7 +22,7 @@
     "handoffDone": "工单已创建",
     "guardHit": "命中护栏",
     "deleteConfirm": "确认删除该会话？",
-    "tabs": { "chat": "对话", "prompts": "提示词模板", "tickets": "工单" },
+    "tabs": { "chat": "对话", "prompts": "提示词模板", "tickets": "工单", "archive": "归档" },
     "action": { "add": "新增", "edit": "编辑" },
     "field": {
       "name": "名称",
@@ -37,6 +37,18 @@
       "createdAt": "创建时间"
     },
     "ticket": { "open": "待处理", "processing": "处理中", "closed": "已关闭" },
+    "archive": {
+      "note": "归档把较早的会话消息搬到归档表，保留期过后可清理；定时归档由环境变量 NEXRAG_ARCHIVE_INTERVAL_SEC 控制。",
+      "archivedConversations": "已归档会话",
+      "archivedMessages": "已归档消息",
+      "liveMessages": "在线消息",
+      "beforeDays": "归档早于（天）",
+      "run": "执行归档",
+      "keepDays": "保留期（天）",
+      "purge": "清理过期归档",
+      "runOk": "归档完成",
+      "purgeOk": "清理完成"
+    },
     "validation": { "nameRequired": "名称不能为空" }
   }
 }

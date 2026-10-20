@@ -34,8 +34,9 @@ import {
   type Ticket,
 } from './api'
 import { PromptDialog } from './PromptDialog'
+import ArchiveTab from './archiveTab'
 
-type TabKey = 'chat' | 'prompts' | 'tickets'
+type TabKey = 'chat' | 'prompts' | 'tickets' | 'archive'
 
 const TICKET_STATUS = ['open', 'processing', 'closed'] as const
 
@@ -370,6 +371,7 @@ export default function RagchatPage() {
           <TabsTrigger value="chat">{t('ragchat.tabs.chat')}</TabsTrigger>
           <TabsTrigger value="prompts">{t('ragchat.tabs.prompts')}</TabsTrigger>
           <TabsTrigger value="tickets">{t('ragchat.tabs.tickets')}</TabsTrigger>
+          <TabsTrigger value="archive">{t('ragchat.tabs.archive')}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="chat" className="flex min-h-[60vh] flex-col gap-3 md:flex-row">
@@ -575,6 +577,10 @@ export default function RagchatPage() {
               onChange: (p) => setTicketPage(p),
             }}
           />
+        </TabsContent>
+
+        <TabsContent value="archive">
+          <ArchiveTab />
         </TabsContent>
       </Tabs>
 

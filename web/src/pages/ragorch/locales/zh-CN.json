@@ -120,6 +120,35 @@
       "publishOk": "已发布该版本",
       "loaded": "已载入到画布"
     },
+    "trigger": {
+      "title": "工作流触发器",
+      "open": "触发器",
+      "add": "新建触发器",
+      "edit": "编辑触发器",
+      "fire": "手动触发",
+      "logs": "触发记录",
+      "logsEmpty": "暂无触发记录",
+      "empty": "暂无触发器",
+      "fireOk": "触发成功",
+      "hookHint": "Webhook 地址：/api/v1/ragorches/triggers/{id}/hook，密钥放请求头 X-Rag-Trigger-Secret 或 ?secret=",
+      "targetRequired": "请选择目标工作流",
+      "field": {
+        "kind": "类型",
+        "target": "目标工作流",
+        "intervalSec": "定时间隔（秒）",
+        "cron": "cron（每 N 分钟：*/N * * * *）",
+        "event": "事件",
+        "secret": "Webhook 密钥",
+        "question": "运行时问题",
+        "detail": "触发条件",
+        "hasSecret": "已设密钥",
+        "status": "状态",
+        "source": "来源",
+        "message": "信息",
+        "firedAt": "触发时间"
+      },
+      "kind": { "schedule": "定时", "webhook": "Webhook", "event": "事件" }
+    },
     "validation": {
       "nameRequired": "名称不能为空"
     }

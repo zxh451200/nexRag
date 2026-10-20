@@ -204,3 +204,84 @@ export function usePublishVersion(id: string) {
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   })
 }
+// ---------- 工作流触发器 ----------
+
+export interface Trigger {
+  id: string
+  name: string
+  kind: 'schedule' | 'webhook' | 'event'
+  cron: string
+  intervalSec: number
+  event: string
+  target: string
+  question: string
+  hasSecret: boolean
+  enabled: boolean
+  lastFiredAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface TriggerForm {
+  name: string
+  kind: 'schedule' | 'webhook' | 'event'
+  cron?: string
+  intervalSec?: number
+  event?: string
+  target: string
+  question?: string
+  secret?: string
+  enabled?: boolean
+}
+
+export interface TriggerLog {
+  id: string
+  triggerId: string
+  kind: string
+  source: string
+  status: string
+  message: string
+  firedAt: string
+  createdAt: string
+}
+
+export function useTriggers(enabled = true) {
+  return useQuery({
+    queryKey: [...KEY, 'triggers'],
+    queryFn: () => api.get<Page<Trigger>>('/ragorches/triggers', { page: 1, pageSize: 100 }),
+    enabled,
+  })
+}
+
+export function useSaveTrigger() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, data }: { id?: string; data: TriggerForm }) =>
+      id ? api.put<Trigger>('/ragorches/triggers/' + id, data) : api.post<Trigger>('/ragorches/triggers', data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [...KEY, 'triggers'] }),
+  })
+}
+
+export function useDeleteTrigger() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api.del('/ragorches/triggers/' + id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [...KEY, 'triggers'] }),
+  })
+}
+
+export function useFireTrigger() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id }: { id: string }) => api.post<TriggerLog>('/ragorches/triggers/' + id + '/fire', {}),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [...KEY, 'triggers'] }),
+  })
+}
+
+export function useTriggerLogs(id: string | null) {
+  return useQuery({
+    queryKey: [...KEY, 'trigger-logs', id],
+    queryFn: () => api.get<Page<TriggerLog>>('/ragorches/triggers/' + id + '/logs', { page: 1, pageSize: 50 }),
+    enabled: !!id,
+  })
+}

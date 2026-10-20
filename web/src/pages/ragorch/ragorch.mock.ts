@@ -1,5 +1,5 @@
 import { defineMock, genId, mockError } from '@/framework/request/mock'
-import type { GraphEdge, GraphNode, NodeRun, RunDetail, RunListItem, ValidateResult, Workflow, WorkflowForm, WorkflowGraph, WorkflowVersion, WorkflowVersionDetail } from './api'
+import type { GraphEdge, GraphNode, NodeRun, RunDetail, RunListItem, Trigger, TriggerForm, TriggerLog, ValidateResult, Workflow, WorkflowForm, WorkflowGraph, WorkflowVersion, WorkflowVersionDetail } from './api'
 
 const T = '2025-03-01T10:00:00.000Z'
 
@@ -305,6 +305,138 @@ defineMock([
       const ids = str(query.ids).split(',')
       items = items.filter((x) => !ids.includes(x.id))
       return null
+    },
+  },
+])
+// ---------- 触发器 mock ----------
+
+let triggers: Trigger[] = [
+  {
+    id: '1880000000000005001',
+    name: '每日知识巡检',
+    kind: 'schedule',
+    cron: '',
+    intervalSec: 86400,
+    event: '',
+    target: '1880000000000000001',
+    question: '梳理今日新增问题',
+    hasSecret: false,
+    enabled: true,
+    lastFiredAt: null,
+    createdAt: T,
+    updatedAt: T,
+  },
+  {
+    id: '1880000000000005002',
+    name: '新员工入职问答',
+    kind: 'event',
+    cron: '',
+    intervalSec: 0,
+    event: 'user.created',
+    target: '1880000000000000001',
+    question: '给新员工生成入职指引',
+    hasSecret: false,
+    enabled: true,
+    lastFiredAt: null,
+    createdAt: T,
+    updatedAt: T,
+  },
+]
+
+const triggerLogs: TriggerLog[] = []
+
+const findTrigger = (id: string) => triggers.find((x) => x.id === id) ?? mockError(404, 'Not found')
+
+defineMock([
+  {
+    method: 'GET',
+    url: '/ragorches/triggers',
+    handler: () => ({ list: triggers.slice(), total: triggers.length, page: 1, pageSize: 100 }),
+  },
+  {
+    method: 'POST',
+    url: '/ragorches/triggers',
+    handler: ({ body }) => {
+      const f = body as TriggerForm
+      const now = new Date().toISOString()
+      const row: Trigger = {
+        id: genId(),
+        name: f.name,
+        kind: f.kind,
+        cron: str(f.cron),
+        intervalSec: Number(f.intervalSec ?? 0),
+        event: str(f.event),
+        target: f.target,
+        question: str(f.question),
+        hasSecret: f.kind === 'webhook' ? true : str(f.secret).length > 0,
+        enabled: f.enabled ?? true,
+        lastFiredAt: null,
+        createdAt: now,
+        updatedAt: now,
+      }
+      triggers = [...triggers, row]
+      return row
+    },
+  },
+  {
+    method: 'PUT',
+    url: '/ragorches/triggers/:id',
+    handler: ({ params, body }) => {
+      const cur = findTrigger(params.id)
+      const f = body as TriggerForm
+      const next: Trigger = {
+        ...cur,
+        name: f.name ?? cur.name,
+        kind: f.kind ?? cur.kind,
+        cron: f.cron === undefined ? cur.cron : str(f.cron),
+        intervalSec: f.intervalSec === undefined ? cur.intervalSec : Number(f.intervalSec),
+        event: f.event === undefined ? cur.event : str(f.event),
+        target: f.target ?? cur.target,
+        question: f.question === undefined ? cur.question : str(f.question),
+        hasSecret: str(f.secret).length > 0 ? true : cur.hasSecret,
+        enabled: f.enabled ?? cur.enabled,
+        updatedAt: new Date().toISOString(),
+      }
+      triggers = triggers.map((x) => (x.id === cur.id ? next : x))
+      return next
+    },
+  },
+  {
+    method: 'DELETE',
+    url: '/ragorches/triggers/:id',
+    handler: ({ params }) => {
+      triggers = triggers.filter((x) => x.id !== params.id)
+      return null
+    },
+  },
+  {
+    method: 'POST',
+    url: '/ragorches/triggers/:id/fire',
+    handler: ({ params, body }) => {
+      const tg = findTrigger(params.id)
+      const q = str((body as { question?: string })?.question) || tg.question || '手动触发'
+      const now = new Date().toISOString()
+      const log: TriggerLog = {
+        id: genId(),
+        triggerId: tg.id,
+        kind: tg.kind,
+        source: 'manual',
+        status: 'success',
+        message: '触发:' + q,
+        firedAt: now,
+        createdAt: now,
+      }
+      triggerLogs.unshift(log)
+      tg.lastFiredAt = now
+      return log
+    },
+  },
+  {
+    method: 'GET',
+    url: '/ragorches/triggers/:id/logs',
+    handler: ({ params }) => {
+      const rows = triggerLogs.filter((l) => l.triggerId === params.id)
+      return { list: rows, total: rows.length, page: 1, pageSize: 50 }
     },
   },
 ])

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Pencil, Plus, Trash2, Workflow as WorkflowIcon } from 'lucide-react'
+import { Pencil, Plus, Trash2, Workflow as WorkflowIcon, Zap } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Can } from '@/framework/auth/Can'
@@ -13,6 +13,7 @@ import { Input } from '@/framework/ui/input'
 import { useDeleteWorkflows, useWorkflowList, type Workflow, type WorkflowQuery } from './api'
 import RagorchEditor from './RagorchEditor'
 import { RagorchFormDialog } from './RagorchFormDialog'
+import { TriggersDialog } from './TriggersDialog'
 
 const statusVariant: Record<string, 'success' | 'warning' | 'secondary'> = {
   published: 'success',
@@ -30,6 +31,7 @@ export default function RagorchPage() {
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Workflow | null>(null)
   const [editorId, setEditorId] = useState<string | null>(null)
+  const [triggersOpen, setTriggersOpen] = useState(false)
 
   const { data, isLoading } = useWorkflowList({ ...filters, page, pageSize })
   const remove = useDeleteWorkflows()
@@ -84,12 +86,18 @@ export default function RagorchPage() {
         title={t('ragorch.menu')}
         description={t('ragorch.description')}
         actions={
-          <Can perm="ragorch:edit">
-            <Button onClick={() => openForm(null)}>
-              <Plus aria-hidden="true" />
-              {t('ragorch.action.add')}
+          <>
+            <Can perm="ragorch:edit">
+              <Button onClick={() => openForm(null)}>
+                <Plus aria-hidden="true" />
+                {t('ragorch.action.add')}
+              </Button>
+            </Can>
+            <Button variant="outline" onClick={() => setTriggersOpen(true)}>
+              <Zap aria-hidden="true" />
+              {t('ragorch.trigger.open')}
             </Button>
-          </Can>
+          </>
         }
       />
 
@@ -166,6 +174,7 @@ export default function RagorchPage() {
         editing={editing}
         onCreate={(id) => setEditorId(id)}
       />
+      <TriggersDialog open={triggersOpen} onOpenChange={setTriggersOpen} />
     </PageContainer>
   )
 }

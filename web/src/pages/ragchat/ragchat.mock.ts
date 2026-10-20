@@ -387,3 +387,42 @@ export async function mockStreamChat(
   conv.lastMessageAt = new Date().toISOString()
   onEvent({ type: 'done', messageId: assistantId, conversationId: cid })
 }
+// ---------- 归档 mock ----------
+
+const archiveState = {
+  archivedConversations: 12,
+  archivedMessages: 480,
+  liveMessages: 1520,
+}
+
+defineMock([
+  {
+    method: 'GET',
+    url: '/ragchats/archive/stats',
+    handler: () => ({ ...archiveState }),
+  },
+  {
+    method: 'POST',
+    url: '/ragchats/archive/run',
+    handler: ({ body }) => {
+      const beforeDays = Number((body as { beforeDays?: number })?.beforeDays ?? 90)
+      const limit = Number((body as { limit?: number })?.limit ?? 200)
+      const conversations = Math.min(limit, Math.max(0, Math.round(limit / 10) + (beforeDays > 0 ? 3 : 0)))
+      const messages = conversations * 4
+      archiveState.archivedConversations += conversations
+      archiveState.archivedMessages += messages
+      archiveState.liveMessages = Math.max(0, archiveState.liveMessages - messages)
+      return { conversations, messages }
+    },
+  },
+  {
+    method: 'POST',
+    url: '/ragchats/archive/purge',
+    handler: ({ body }) => {
+      const keepDays = Number((body as { keepDays?: number })?.keepDays ?? 365)
+      const purged = keepDays <= 0 ? archiveState.archivedMessages : Math.round(archiveState.archivedMessages * 0.1)
+      archiveState.archivedMessages = Math.max(0, archiveState.archivedMessages - purged)
+      return { purged }
+    },
+  },
+])

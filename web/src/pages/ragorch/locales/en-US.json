@@ -120,6 +120,35 @@
       "publishOk": "Version published",
       "loaded": "Loaded to canvas"
     },
+    "trigger": {
+      "title": "Workflow triggers",
+      "open": "Triggers",
+      "add": "New trigger",
+      "edit": "Edit trigger",
+      "fire": "Fire now",
+      "logs": "Trigger logs",
+      "logsEmpty": "No trigger logs",
+      "empty": "No triggers",
+      "fireOk": "Fired successfully",
+      "hookHint": "Webhook URL: /api/v1/ragorches/triggers/{id}/hook, secret via header X-Rag-Trigger-Secret or ?secret=",
+      "targetRequired": "Select a target workflow",
+      "field": {
+        "kind": "Kind",
+        "target": "Target workflow",
+        "intervalSec": "Interval (sec)",
+        "cron": "cron (every N minutes: */N * * * *)",
+        "event": "Event",
+        "secret": "Webhook secret",
+        "question": "Runtime question",
+        "detail": "Condition",
+        "hasSecret": "Secret set",
+        "status": "Status",
+        "source": "Source",
+        "message": "Message",
+        "firedAt": "Fired at"
+      },
+      "kind": { "schedule": "Schedule", "webhook": "Webhook", "event": "Event" }
+    },
     "validation": {
       "nameRequired": "Name is required"
     }

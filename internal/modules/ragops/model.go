@@ -107,6 +107,7 @@ func (AlertEvent) TableName() string { return "biz_rag_alert_event" }
 type BatchJob struct {
 	database.TenantModel
 	Name       string     `gorm:"column:name"`
+	KBIDs      string     `gorm:"column:kb_ids"`
 	Status     string     `gorm:"column:status"`
 	Total      int        `gorm:"column:total"`
 	Done       int        `gorm:"column:done"`

@@ -22,7 +22,7 @@ let gaps: Gap[] = [
   { id: '1897000000000000001', day, question: '支持哪些支付方式？', hits: 0, topScore: 0, cluster: '支付', status: 'open', createdAt: T },
 ]
 let jobs: BatchJob[] = [
-  { id: '1898000000000000001', name: '批量测试', status: 'success', total: 2, done: 2, resultFile: '', error: '', startedAt: T, finishedAt: T, createdAt: T },
+  { id: '1898000000000000001', name: '批量测试', kbIds: [], status: 'success', total: 2, done: 2, resultFile: '', error: '', startedAt: T, finishedAt: T, createdAt: T },
 ]
 let policies: GuardPolicy[] = [
   { id: '1899000000000000001', name: '默认护栏', sensitiveWords: '违禁词\n内幕消息', maskPii: true, injection: true, enabled: true, createdAt: T, updatedAt: T },
@@ -76,7 +76,7 @@ defineMock([
 
   // 批量
   { method: 'GET', url: '/ragops/batch-jobs', handler: ({ query }) => page(jobs, query) },
-  { method: 'POST', url: '/ragops/batch-jobs', handler: ({ body }) => { const now = new Date().toISOString(); const b = body as any; const row: BatchJob = { id: genId(), name: b.name, status: 'pending', total: (b.questions ?? []).length, done: 0, resultFile: '', error: '', startedAt: null, finishedAt: null, createdAt: now }; jobs = [row, ...jobs]; return row } },
+  { method: 'POST', url: '/ragops/batch-jobs', handler: ({ body }) => { const now = new Date().toISOString(); const b = body as any; const row: BatchJob = { id: genId(), name: b.name, kbIds: b.kbIds ?? [], status: 'pending', total: (b.questions ?? []).length, done: 0, resultFile: '', error: '', startedAt: null, finishedAt: null, createdAt: now }; jobs = [row, ...jobs]; return row } },
   { method: 'GET', url: '/ragops/batch-jobs/:id/export', handler: () => ({ ok: true }) },
   { method: 'GET', url: '/ragops/batch-jobs/:id', handler: ({ params }) => ({ job: findJob(params.id), items: [] }) },
   { method: 'DELETE', url: '/ragops/batch-jobs/:id', handler: ({ params }) => { jobs = jobs.filter((x) => x.id !== params.id); return null } },

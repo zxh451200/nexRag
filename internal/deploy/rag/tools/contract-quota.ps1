@@ -31,6 +31,7 @@ $login = Req POST "$Api/auth/login" @{ type = "password"; username = $User; pass
 if ($login.Status -ne 200) { throw "登录失败: " + $login.Raw }
 $H = @{ Authorization = "Bearer " + $login.Json.data.accessToken }
 Ok "login"
+  $ref = "cq-" + (Get-Date -Format "MMddHHmmss")   # 每轮唯一：user 维度计数落库、跨轮不清零，故用唯一 user_ref 保证首调必放行
 
 $v1 = $MockUrl.TrimEnd("/") + "/v1"
 $modelId = $null; $keyId = $null; $quotaId = $null
@@ -43,19 +44,19 @@ try {
   $kc = Req POST "$Api/ragapis/keys" @{ name = "cq-key"; scopes = "chat"; enabled = $true; quotaDaily = 0 } $H
   if ($kc.Status -ne 200 -or -not $kc.Json.data.key) { throw "create key failed: " + $kc.Raw }
   $keyId = $kc.Json.data.id; $KH = @{ Authorization = "Bearer " + $kc.Json.data.key }
-  $q = Req POST "$Api/ragapis/quotas" @{ scope = "user"; refId = "ctest"; dailyRequests = 1; dailyTokens = 0; enabled = $true } $H
+  $q = Req POST "$Api/ragapis/quotas" @{ scope = "user"; refId = $ref; dailyRequests = 1; dailyTokens = 0; enabled = $true } $H
   if ($q.Status -ne 200) { throw "create user quota failed: " + $q.Raw }
-  $quotaId = $q.Json.data.id; Ok "create user quota (refId=ctest, dailyRequests=1)"
+  $quotaId = $q.Json.data.id; Ok ("create user quota (refId=" + $ref + ", dailyRequests=1)")
 
   Write-Host "[3] 契约：同一 user 第 1 次放行、第 2 次 429；其它 user 不受影响" -ForegroundColor Cyan
-  $body = @{ model = "mock-chat"; messages = @(@{ role = "user"; content = "你好" }); user = "ctest" }
+  $body = @{ model = "mock-chat"; messages = @(@{ role = "user"; content = "你好" }); user = $ref }
   $c1 = Req POST "$Api/v1/chat/completions" $body $KH
-  if ($c1.Status -eq 200) { Ok "chat #1 (user=ctest) 200" } else { Bad "chat #1 期望 200" $c1.Raw }
+  if ($c1.Status -eq 200) { Ok ("chat #1 (user=" + $ref + ") 200") } else { Bad "chat #1 期望 200" $c1.Raw }
   $c2 = Req POST "$Api/v1/chat/completions" $body $KH
-  if ($c2.Status -eq 429) { Ok "chat #2 (user=ctest) 429 quota_exceeded" } else { Bad "chat #2 期望 429" $c2.Raw }
-  $body2 = @{ model = "mock-chat"; messages = @(@{ role = "user"; content = "你好" }); user = "ctest-other" }
+  if ($c2.Status -eq 429) { Ok ("chat #2 (user=" + $ref + ") 429 quota_exceeded") } else { Bad "chat #2 期望 429" $c2.Raw }
+  $body2 = @{ model = "mock-chat"; messages = @(@{ role = "user"; content = "你好" }); user = ($ref + "-other") }
   $c3 = Req POST "$Api/v1/chat/completions" $body2 $KH
-  if ($c3.Status -eq 200) { Ok "chat #3 (user=ctest-other) 200（未被同一 user 配额误伤）" } else { Bad "chat #3 期望 200" $c3.Raw }
+  if ($c3.Status -eq 200) { Ok ("chat #3 (user=" + $ref + "-other) 200（未被同一 user 配额误伤）") } else { Bad "chat #3 期望 200" $c3.Raw }
 }
 finally {
   if ($quotaId) { Req DELETE "$Api/ragapis/quotas/$quotaId" $null $H | Out-Null }

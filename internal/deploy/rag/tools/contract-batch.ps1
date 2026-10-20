@@ -94,7 +94,7 @@ try {
 
   # ---- ② 建批量问答任务 ----
   Write-Host "[2] 批量问答：建任务 -> 运行 -> 轮询 -> 断言" -ForegroundColor Cyan
-  $job = Post-Json "/ragops/batch-jobs" @{ name=("contract-batch-job-" + $stamp); questions=$questions }
+  $job = Post-Json "/ragops/batch-jobs" @{ name=("contract-batch-job-" + $stamp); questions=$questions; kbIds=@($kbId) }
   if ($job.code -ne 0) { throw ("建批量任务 code=" + $job.code + " msg=" + $job.message) }
   $jobId = $job.data.id
   if ([int]$job.data.total -eq $questions.Count -and $job.data.status -eq "pending") {
@@ -137,6 +137,17 @@ try {
     Note ("样例回答: " + $sample.Substring(0, $cut))
   } else {
     Bad "结果有产出" ("结果表有回答的条目=" + $withAnswer.Count + "（应 >= 1）")
+  }
+
+  # ---- ② 断言：目标知识库已生效（kbIds 回显 + 有检索命中）----
+  $echo = @($job.data.kbIds)
+  if ($echo -contains [string]$kbId) { Ok ("任务带回 kbIds (" + ($echo -join ",") + ")") }
+  else { Bad "任务带回 kbIds" ("kbIds=" + ($echo -join ",") + " want 含 " + $kbId) }
+  $cited = @($items | Where-Object { [double]$_.score -gt 0 })
+  if ($cited.Count -ge 1) {
+    Ok ("带知识库检索命中 (" + $cited.Count + "/" + $items.Count + " 条 score>0, 首条 score=" + $cited[0].score + ")")
+  } else {
+    Bad "带知识库检索命中" "无条目 score>0（kbIds 未生效？批量问答应检索指定知识库）"
   }
 
   # ---- ③ 导出 xlsx ----

@@ -304,7 +304,7 @@ func (s *Service) AnalyzeGaps(ctx context.Context) (*GapAnalyzeResult, error) {
 // ---------------- 批量问答 ----------------
 
 func toBatchJobView(m *BatchJob) BatchJobView {
-	return BatchJobView{ID: m.ID, Name: m.Name, Status: m.Status, Total: m.Total, Done: m.Done,
+	return BatchJobView{ID: m.ID, Name: m.Name, KBIDs: parseIDs(decodeStrings(m.KBIDs)), Status: m.Status, Total: m.Total, Done: m.Done,
 		ResultFile: m.ResultFile, Error: m.Error, StartedAt: m.StartedAt, FinishedAt: m.FinishedAt, CreatedAt: m.CreatedAt}
 }
 
@@ -320,7 +320,7 @@ func (s *Service) CreateBatchJob(ctx context.Context, f BatchJobForm) (*BatchJob
 		return nil, badReq("问题列表不能为空")
 	}
 	db := s.db.WithContext(ctx)
-	job := BatchJob{Name: strings.TrimSpace(f.Name), Status: JobPending, Total: len(qs)}
+	job := BatchJob{Name: strings.TrimSpace(f.Name), KBIDs: encodeStrings(trimAll(f.KBIDs)), Status: JobPending, Total: len(qs)}
 	if err := db.Create(&job).Error; err != nil {
 		return nil, err
 	}
@@ -402,10 +402,11 @@ func (s *Service) RunBatchJob(ctx context.Context, id idgen.ID) (*BatchJobView, 
 		return nil, err
 	}
 	dep := ragpipeline.Deps{DB: s.db}
+	kbIDs := parseIDs(decodeStrings(job.KBIDs))
 	done := 0
 	for i := range items {
 		it := &items[i]
-		ans, aerr := ragpipeline.Ask(ctx, dep, ragpipeline.Request{Question: it.Question})
+		ans, aerr := ragpipeline.Ask(ctx, dep, ragpipeline.Request{KBIDs: kbIDs, Question: it.Question})
 		if aerr != nil {
 			it.Status = JobFailed
 			it.Answer = ""

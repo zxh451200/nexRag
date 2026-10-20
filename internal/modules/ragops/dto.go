@@ -149,6 +149,7 @@ type GapAnalyzeResult struct {
 type BatchJobView struct {
 	ID         idgen.ID   `json:"id"`
 	Name       string     `json:"name"`
+	KBIDs      []idgen.ID `json:"kbIds"`
 	Status     string     `json:"status"`
 	Total      int        `json:"total"`
 	Done       int        `json:"done"`
@@ -163,6 +164,7 @@ type BatchJobView struct {
 type BatchJobForm struct {
 	Name      string   `json:"name" binding:"required,max=255"`
 	Questions []string `json:"questions" binding:"required,min=1"`
+	KBIDs     []string `json:"kbIds"`
 }
 
 // BatchItemView 是批量条目的接口表示。

@@ -31,6 +31,8 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
+const splitIds = (s: string) => s.split(/[\s,，]+/).map((x) => x.trim()).filter(Boolean)
+
 interface BaseDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -248,11 +250,13 @@ export function BatchJobDialog({ open, onOpenChange }: BaseDialogProps) {
   const { t } = useTranslation()
   const create = useCreateBatchJob()
   const [name, setName] = useState('')
+  const [kbIds, setKbIds] = useState('')
   const [questions, setQuestions] = useState('')
 
   useEffect(() => {
     if (open) {
       setName('')
+      setKbIds('')
       setQuestions('')
     }
   }, [open])
@@ -264,7 +268,7 @@ export function BatchJobDialog({ open, onOpenChange }: BaseDialogProps) {
       return
     }
     try {
-      await create.mutateAsync({ name: name.trim(), questions: list })
+      await create.mutateAsync({ name: name.trim(), questions: list, kbIds: splitIds(kbIds) })
       toast.success(t('common.operateSuccess'))
       onOpenChange(false)
     } catch {
@@ -277,6 +281,7 @@ export function BatchJobDialog({ open, onOpenChange }: BaseDialogProps) {
       footer={<DialogFooter onCancel={() => onOpenChange(false)} onOk={ok} pending={create.isPending} okText={t('common.save')} cancelText={t('common.cancel')} />}>
       <div className="space-y-3">
         <Field label={t('ragops.field.name')}><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label={t('ragops.field.kbIds')}><Input value={kbIds} onChange={(e) => setKbIds(e.target.value)} placeholder="1895...,1895..." /></Field>
         <Field label={t('ragops.field.questions')}><Textarea rows={6} value={questions} onChange={(e) => setQuestions(e.target.value)} placeholder={t('ragops.batch.questionsPlaceholder')} /></Field>
       </div>
     </ResponsiveDialog>

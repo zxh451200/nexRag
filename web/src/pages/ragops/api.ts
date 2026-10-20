@@ -290,6 +290,20 @@ export function useAnalyzeGaps() {
     onSuccess: () => qc.invalidateQueries({ queryKey: K.gaps }),
   })
 }
+export function useUpdateGap() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, status }: { id: string; status: string }) => api.put<Gap>(`/ragops/gaps/${id}`, { status }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: K.gaps }),
+  })
+}
+export function useDeleteGaps() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (ids: string[]) => api.del('/ragops/gaps', { ids: ids.join(',') }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: K.gaps }),
+  })
+}
 
 // ---- 批量问答 ----
 export function useBatchJobs(query: OpsQuery) {
@@ -298,7 +312,7 @@ export function useBatchJobs(query: OpsQuery) {
 export function useCreateBatchJob() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (data: { name: string; questions: string[]; kbIds?: string[] }) => api.post<BatchJob>('/ragops/batch-jobs', data),
+    mutationFn: (data: { name: string; questions: string[]; kbIds?: string[]; fileName?: string; content?: string }) => api.post<BatchJob>('/ragops/batch-jobs', data),
     onSuccess: () => qc.invalidateQueries({ queryKey: K.batch }),
   })
 }

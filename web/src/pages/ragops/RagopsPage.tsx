@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Download, Pencil, Play, Plus, Trash2, Zap } from 'lucide-react'
+import { Check, Download, Pencil, Play, Plus, RotateCcw, Trash2, X, Zap } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Can } from '@/framework/auth/Can'
@@ -23,6 +23,7 @@ import {
   useDeleteBatchJob,
   useDeleteEvalCase,
   useDeleteEvalSets,
+  useDeleteGaps,
   useDeleteGuardPolicy,
   useDeletePushSubscription,
   useEvalCases,
@@ -37,6 +38,7 @@ import {
   useTestPushSubscription,
   useRunBatchJob,
   useRunEval,
+  useUpdateGap,
   useUsage,
   type AlertEvent,
   type AlertRule,
@@ -366,10 +368,13 @@ function AlertTab() {
 // ---------- 知识缺口 ----------
 function GapTab() {
   const { t } = useTranslation()
+  const confirm = useConfirm()
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   const { data, isLoading } = useGaps({ page, pageSize })
   const analyze = useAnalyzeGaps()
+  const update = useUpdateGap()
+  const remove = useDeleteGaps()
   const [formOpen, setFormOpen] = useState(false)
 
   const onAnalyze = async () => {
@@ -381,12 +386,56 @@ function GapTab() {
     }
   }
 
+  const onStatus = async (id: string, status: string) => {
+    try {
+      await update.mutateAsync({ id, status })
+      toast.success(t('common.operateSuccess'))
+    } catch {
+      toast.error(t('common.operateFailed'))
+    }
+  }
+
+  const onDelete = async (id: string) => {
+    if (!(await confirm({ destructive: true, description: t('common.deleteConfirm') }))) return
+    try {
+      await remove.mutateAsync([id])
+      toast.success(t('common.operateSuccess'))
+    } catch {
+      toast.error(t('common.operateFailed'))
+    }
+  }
+
+  const onClean = async () => {
+    const ids = (data?.list ?? []).filter((g) => g.status !== 'open').map((g) => g.id)
+    if (ids.length === 0) {
+      toast.error(t('ragops.gap.cleanNone'))
+      return
+    }
+    if (!(await confirm({ destructive: true, description: t('ragops.gap.cleanConfirm', { n: ids.length }) }))) return
+    try {
+      await remove.mutateAsync(ids)
+      toast.success(t('common.operateSuccess'))
+    } catch {
+      toast.error(t('common.operateFailed'))
+    }
+  }
+
+  const statusText = (s: string) =>
+    s === 'open' ? t('ragops.gap.open') : s === 'resolved' ? t('ragops.gap.resolved') : s === 'ignored' ? t('ragops.gap.ignored') : s
+
   const cols: Column<Gap>[] = [
     { key: 'question', title: t('ragops.field.question'), mobile: 'title' },
     { key: 'cluster', title: t('ragops.field.cluster'), mobile: 'sub' },
     { key: 'hits', title: t('ragops.gap.hits'), mobile: 'hidden' },
     { key: 'topScore', title: t('ragops.gap.topScore'), mobile: 'hidden', render: (r) => <span className="tabular-nums">{r.topScore.toFixed(3)}</span> },
-    { key: 'status', title: t('ragops.field.status'), mobile: 'hidden' },
+    {
+      key: 'status',
+      title: t('ragops.field.status'),
+      mobile: 'hidden',
+      render: (r) => (
+        <Badge variant={r.status === 'open' ? 'secondary' : r.status === 'resolved' ? 'success' : 'outline'}>{statusText(r.status)}</Badge>
+      ),
+    },
   ]
 
   return (
@@ -401,6 +450,11 @@ function GapTab() {
             {t('ragops.gap.add')}
           </Button>
         </Can>
+        <Can perm="ragops:delete">
+          <Button variant="outline" onClick={onClean} disabled={remove.isPending}>
+            {t('ragops.gap.clean')}
+          </Button>
+        </Can>
       </div>
       <DataTable
         columns={cols}
@@ -409,12 +463,31 @@ function GapTab() {
         loading={isLoading}
         pagination={{ page, pageSize, total: data?.total ?? 0, onChange: (p, s) => { setPage(p); setPageSize(s) } }}
         emptyText={t('ragops.gap.empty')}
+        rowActions={(r) => (
+          <>
+            <Can perm="ragops:edit">
+              <Button variant="ghost" size="icon" disabled={r.status !== 'open'} aria-label={t('ragops.gap.resolve')} onClick={() => onStatus(r.id, 'resolved')}>
+                <Check aria-hidden="true" />
+              </Button>
+              <Button variant="ghost" size="icon" disabled={r.status !== 'open'} aria-label={t('ragops.gap.ignore')} onClick={() => onStatus(r.id, 'ignored')}>
+                <X aria-hidden="true" />
+              </Button>
+              <Button variant="ghost" size="icon" disabled={r.status === 'open'} aria-label={t('ragops.gap.reopen')} onClick={() => onStatus(r.id, 'open')}>
+                <RotateCcw aria-hidden="true" />
+              </Button>
+            </Can>
+            <Can perm="ragops:delete">
+              <Button variant="ghost" size="icon" className="text-destructive" aria-label={t('common.delete')} onClick={() => onDelete(r.id)}>
+                <Trash2 aria-hidden="true" />
+              </Button>
+            </Can>
+          </>
+        )}
       />
       <GapDialog open={formOpen} onOpenChange={setFormOpen} />
     </div>
   )
 }
-
 // ---------- 批量问答 ----------
 function BatchTab() {
   const { t } = useTranslation()

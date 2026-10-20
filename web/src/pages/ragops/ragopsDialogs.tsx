@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ResponsiveDialog } from '@/framework/components/ResponsiveDialog'
@@ -249,26 +249,58 @@ export function GapDialog({ open, onOpenChange }: BaseDialogProps) {
 export function BatchJobDialog({ open, onOpenChange }: BaseDialogProps) {
   const { t } = useTranslation()
   const create = useCreateBatchJob()
+  const fileRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState('')
   const [kbIds, setKbIds] = useState('')
   const [questions, setQuestions] = useState('')
+  const [fileName, setFileName] = useState('')
+  const [content, setContent] = useState('')
 
   useEffect(() => {
     if (open) {
       setName('')
       setKbIds('')
       setQuestions('')
+      setFileName('')
+      setContent('')
+      if (fileRef.current) fileRef.current.value = ''
     }
   }, [open])
 
+  const onPickFile = (file: File | null) => {
+    if (!file) {
+      setFileName('')
+      setContent('')
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      setFileName(file.name)
+      setContent(typeof reader.result === 'string' ? reader.result : '')
+    }
+    reader.onerror = () => toast.error(t('common.operateFailed'))
+    reader.readAsDataURL(file)
+  }
+
+  const clearFile = () => {
+    setFileName('')
+    setContent('')
+    if (fileRef.current) fileRef.current.value = ''
+  }
+
   const ok = async () => {
     const list = questions.split('\n').map((s) => s.trim()).filter(Boolean)
-    if (!name.trim() || list.length === 0) {
+    if (!name.trim() || (list.length === 0 && !content)) {
       toast.error(t('ragops.validation.batchRequired'))
       return
     }
     try {
-      await create.mutateAsync({ name: name.trim(), questions: list, kbIds: splitIds(kbIds) })
+      await create.mutateAsync({
+        name: name.trim(),
+        questions: list,
+        kbIds: splitIds(kbIds),
+        ...(fileName && content ? { fileName, content } : {}),
+      })
       toast.success(t('common.operateSuccess'))
       onOpenChange(false)
     } catch {
@@ -283,6 +315,25 @@ export function BatchJobDialog({ open, onOpenChange }: BaseDialogProps) {
         <Field label={t('ragops.field.name')}><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label={t('ragops.field.kbIds')}><Input value={kbIds} onChange={(e) => setKbIds(e.target.value)} placeholder="1895...,1895..." /></Field>
         <Field label={t('ragops.field.questions')}><Textarea rows={6} value={questions} onChange={(e) => setQuestions(e.target.value)} placeholder={t('ragops.batch.questionsPlaceholder')} /></Field>
+        <Field label={t('ragops.batch.importFile')}>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".xlsx,.csv,.txt"
+            className="flex min-h-11 w-full items-center rounded-md border border-input bg-background px-3 text-sm text-muted-foreground file:me-3 file:rounded-md file:border file:border-input file:bg-background file:px-3 file:py-2 file:text-sm file:text-foreground"
+            onChange={(e) => onPickFile(e.target.files?.[0] ?? null)}
+          />
+        </Field>
+        {fileName ? (
+          <div className="flex items-center justify-between gap-2 rounded-lg border p-3">
+            <span className="min-w-0 truncate text-sm">
+              {t('ragops.batch.selectedFile')}: <span className="font-medium">{fileName}</span>
+            </span>
+            <Button type="button" variant="outline" className="min-h-11 shrink-0" onClick={clearFile}>
+              {t('ragops.batch.clearFile')}
+            </Button>
+          </div>
+        ) : null}
       </div>
     </ResponsiveDialog>
   )

@@ -79,7 +79,16 @@
       "analyzeDone": "Scanned {{scanned}}, created {{created}} gaps",
       "hits": "Hits",
       "topScore": "Top score",
-      "empty": "No knowledge gaps"
+      "empty": "No knowledge gaps",
+      "open": "Open",
+      "resolved": "Resolved",
+      "ignored": "Ignored",
+      "resolve": "Mark resolved",
+      "ignore": "Ignore",
+      "reopen": "Reopen",
+      "clean": "Clean handled on this page",
+      "cleanNone": "No handled (resolved / ignored) gaps on this page",
+      "cleanConfirm": "Delete {{n}} handled gaps on this page?"
     },
     "batch": {
       "add": "New batch job",
@@ -88,7 +97,10 @@
       "total": "Total",
       "done": "Done",
       "empty": "No batch jobs",
-      "questionsPlaceholder": "One question per line"
+      "questionsPlaceholder": "One question per line",
+      "importFile": "Import question list",
+      "selectedFile": "Selected file",
+      "clearFile": "Clear"
     },
     "guard": {
       "add": "New guard policy",

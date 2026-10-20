@@ -3,6 +3,7 @@ package ragops
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"strings"
@@ -258,6 +259,29 @@ func (s *Service) CreateGap(ctx context.Context, f GapForm) (*GapView, error) {
 	return &v, nil
 }
 
+// UpdateGapStatus 更新缺口状态（resolved 关闭 / ignored 忽略 / open 重新打开）。
+func (s *Service) UpdateGapStatus(ctx context.Context, id idgen.ID, status string) (*GapView, error) {
+	var m GapAnalysis
+	err := s.db.WithContext(ctx).First(&m, "id = ?", int64(id)).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, response.NotFound("error.not_found")
+	}
+	if err != nil {
+		return nil, err
+	}
+	m.Status = status
+	if err := s.db.WithContext(ctx).Save(&m).Error; err != nil {
+		return nil, err
+	}
+	v := toGapView(&m)
+	return &v, nil
+}
+
+// DeleteGaps 批量删除知识缺口。
+func (s *Service) DeleteGaps(ctx context.Context, ids []idgen.ID) error {
+	return s.db.WithContext(ctx).Where("id IN ?", ids64(ids)).Delete(&GapAnalysis{}).Error
+}
+
 // AnalyzeGaps 扫描低分 / 未命中（无引用）的助手回答，按天聚合生成缺口行；表不可用时给出提示。
 func (s *Service) AnalyzeGaps(ctx context.Context) (*GapAnalyzeResult, error) {
 	tid, _ := tenant.From(ctx)
@@ -316,8 +340,15 @@ func toBatchItemView(m *BatchItem) BatchItemView {
 // CreateBatchJob 创建批量任务并把问题落成条目。
 func (s *Service) CreateBatchJob(ctx context.Context, f BatchJobForm) (*BatchJobView, error) {
 	qs := trimAll(f.Questions)
+	if len(qs) == 0 && strings.TrimSpace(f.Content) != "" {
+		imported, err := parseQuestionFile(f.FileName, f.Content)
+		if err != nil {
+			return nil, err
+		}
+		qs = imported
+	}
 	if len(qs) == 0 {
-		return nil, badReq("问题列表不能为空")
+		return nil, badReq("问题列表不能为空（可填写，或用 fileName + content 导入 xlsx/csv）")
 	}
 	db := s.db.WithContext(ctx)
 	job := BatchJob{Name: strings.TrimSpace(f.Name), KBIDs: encodeStrings(trimAll(f.KBIDs)), Status: JobPending, Total: len(qs)}
@@ -590,4 +621,94 @@ func clusterOf(q string) string {
 		r = r[:4]
 	}
 	return string(r)
+}
+
+// ---------------- 批量问答：问题清单导入 ----------------
+
+// 导入上限：单次最多 500 条问题，文件（解码后）最大 2MB。
+const (
+	maxImportQuestions = 500
+	maxImportBytes     = 2 << 20
+)
+
+// parseQuestionFile 把上传的问题清单（xlsx / csv / txt，base64 文本）解析成问题列表。
+// content 允许前端直接给 FileReader.readAsDataURL 的 data URL（自动去前缀）。
+// 规则：xlsx 用框架 pkg/excel 读第一列；csv / txt 按行取第一列；跳过表头与空行。
+func parseQuestionFile(fileName, content string) ([]string, error) {
+	raw, err := decodeBase64(content)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) == 0 {
+		return nil, badReq("导入文件为空")
+	}
+	if len(raw) > maxImportBytes {
+		return nil, badReq("导入文件过大（上限 2MB）")
+	}
+	name := strings.ToLower(strings.TrimSpace(fileName))
+	var rows [][]string
+	if strings.HasSuffix(name, ".xlsx") {
+		rows, err = excel.ReadAll(bytes.NewReader(raw), int64(len(raw)), excel.ReadOptions{})
+		if err != nil {
+			return nil, badReq("xlsx 解析失败：" + err.Error())
+		}
+	} else {
+		rows = textRows(string(raw))
+	}
+	out := make([]string, 0, len(rows))
+	for _, r := range rows {
+		if len(r) == 0 {
+			continue
+		}
+		if q := strings.TrimSpace(r[0]); q != "" {
+			out = append(out, q)
+		}
+	}
+	// 去表头：首格是 question / 问题 之类（只有表头时也会被去掉，从而报「未解析到问题」）。
+	if len(out) > 0 {
+		switch strings.ToLower(out[0]) {
+		case "question", "questions", "问题", "问题清单", "q":
+			out = out[1:]
+		}
+	}
+	if len(out) > maxImportQuestions {
+		out = out[:maxImportQuestions]
+	}
+	if len(out) == 0 {
+		return nil, badReq("未从文件中解析到问题（取每行第一列）")
+	}
+	return out, nil
+}
+
+// decodeBase64 解码 base64 文本，容忍 data:...;base64, 前缀与换行。
+func decodeBase64(s string) ([]byte, error) {
+	s = strings.TrimSpace(s)
+	if i := strings.Index(s, "base64,"); i >= 0 {
+		s = s[i+len("base64,"):]
+	}
+	s = strings.ReplaceAll(s, "\n", "")
+	s = strings.ReplaceAll(s, "\r", "")
+	s = strings.ReplaceAll(s, " ", "")
+	b, err := base64.StdEncoding.DecodeString(s)
+	if err != nil {
+		return nil, badReq("内容不是合法的 base64")
+	}
+	return b, nil
+}
+
+// textRows 把纯文本按行切开、再按逗号 / 制表符 / 分号分列（调用处只取第一列）。
+func textRows(s string) [][]string {
+	s = strings.TrimPrefix(s, "\ufeff") // 去 BOM
+	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+	out := make([][]string, 0, len(lines))
+	for _, ln := range lines {
+		ln = strings.TrimSpace(ln)
+		if ln == "" {
+			continue
+		}
+		out = append(out, strings.FieldsFunc(ln, func(r rune) bool {
+			return r == ',' || r == '\t' || r == ';' || r == '\uFF0C'
+		}))
+	}
+	return out
 }

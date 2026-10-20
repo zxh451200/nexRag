@@ -79,7 +79,16 @@
       "analyzeDone": "已扫描 {{scanned}} 条，新增 {{created}} 条缺口",
       "hits": "命中数",
       "topScore": "最高分",
-      "empty": "暂无知识缺口"
+      "empty": "暂无知识缺口",
+      "open": "待处理",
+      "resolved": "已解决",
+      "ignored": "已忽略",
+      "resolve": "标记已解决",
+      "ignore": "忽略",
+      "reopen": "重新打开",
+      "clean": "清理本页已处理",
+      "cleanNone": "本页没有已处理（已解决 / 已忽略）的缺口",
+      "cleanConfirm": "确定删除本页 {{n}} 条已处理的缺口吗？"
     },
     "batch": {
       "add": "新建批量任务",
@@ -88,7 +97,10 @@
       "total": "总数",
       "done": "已完成",
       "empty": "暂无批量任务",
-      "questionsPlaceholder": "每行一个问题"
+      "questionsPlaceholder": "每行一个问题",
+      "importFile": "导入问题清单",
+      "selectedFile": "已选文件",
+      "clearFile": "清除"
     },
     "guard": {
       "add": "新建护栏策略",

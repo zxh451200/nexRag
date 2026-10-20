@@ -80,6 +80,8 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 	r.GET("/ragops/gaps", core.Perm("ragops:list"), h.ListGaps)
 	r.POST("/ragops/gaps", core.Perm("ragops:edit"), audit("create"), h.CreateGap)
 	r.POST("/ragops/gaps/analyze", core.Perm("ragops:edit"), audit("analyze"), h.AnalyzeGaps)
+	r.PUT("/ragops/gaps/:id", core.Perm("ragops:edit"), audit("update"), h.UpdateGap)
+	r.DELETE("/ragops/gaps", core.Perm("ragops:delete"), audit("delete"), h.DeleteGapsBatch)
 
 	// 批量问答
 	r.GET("/ragops/batch-jobs", core.Perm("ragops:list"), h.ListBatchJobs)

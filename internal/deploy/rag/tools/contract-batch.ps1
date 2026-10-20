@@ -3,7 +3,9 @@
 #   ① 建知识库 POST /ragkbs，并灌入 1 篇文档 POST /ragdocs（本机 native 本地引擎，零外部依赖）；
 #   ② POST /ragops/batch-jobs 建批量问答任务（问题列表）-> POST /ragops/batch-jobs/:id/run
 #      -> 轮询 GET /ragops/batch-jobs/:id 直到终态（带超时上限）-> 断言条目数与「有产出」；
+#   ②.5 POST /ragops/batch-jobs 支持 fileName + content(base64) 导入 xlsx/csv/txt 问题清单（含空/非法/仅表头负例）；
 #   ③ GET /ragops/batch-jobs/:id/export 返回 200 且 Content-Type 像 xlsx；
+#   ④ POST /ragops/gaps/analyze 缺口分析 + GET /ragops/gaps 分页读取 + PUT/DELETE 缺口关闭 / 删除；
 #   ④ POST /ragops/gaps/analyze 缺口分析 + GET /ragops/gaps 分页读取；
 #   ⑤ 清理 batch job 与 KB/文档，复查无残留。
 # 说明：批量问答走 native 本地引擎（ragengine 默认 kind=native），不调用 LLM；-MockUrl 仅作前置存活探测（未起则 SKIP）。
@@ -30,7 +32,7 @@ $questions = @(
   "公司有哪些信息安全规范？"
 )
 $stamp = Get-Date -Format "MMddHHmmss"
-$kbId = $null; $docId = $null; $jobId = $null
+$kbId = $null; $docId = $null; $jobId = $null; $importJobId = $null; $gapId = $null
 
 function Get-Json($u){ Invoke-RestMethod -Uri ("$Api$u") -Method Get -Headers $H }
 function Post-Json($u, $obj){
@@ -39,6 +41,14 @@ function Post-Json($u, $obj){
 }
 function Get-Raw($u){ Invoke-WebRequest -Uri ("$Api$u") -Method Get -Headers $H -SkipHttpErrorCheck -TimeoutSec 60 }
 function Del-Json($u){ Invoke-WebRequest -Uri ("$Api$u") -Method Delete -Headers $H -SkipHttpErrorCheck -TimeoutSec 60 }
+function Put-Json($u, $obj){
+  $b = if ($null -eq $obj) { "{}" } else { $obj | ConvertTo-Json -Depth 8 -Compress }
+  Invoke-RestMethod -Uri ("$Api$u") -Method Put -Headers $H -Body $b -ContentType "application/json"
+}
+function Post-Raw($u, $obj){
+  $b = if ($null -eq $obj) { "{}" } else { $obj | ConvertTo-Json -Depth 8 -Compress }
+  Invoke-WebRequest -Uri ("$Api$u") -Method Post -Headers $H -Body $b -ContentType "application/json" -SkipHttpErrorCheck -TimeoutSec 60
+}
 
 try {
   # ---- 登录 ----
@@ -150,6 +160,34 @@ try {
     Bad "带知识库检索命中" "无条目 score>0（kbIds 未生效？批量问答应检索指定知识库）"
   }
 
+  # ---- ②.5 导入问题清单（xlsx/csv/txt -> base64 -> 建任务并断言条数）----
+  Write-Host "[2.5] 批量问答：从文件导入问题清单" -ForegroundColor Cyan
+  $importText = "问题" + [char]10 + "导入问题一" + [char]10 + "导入问题二" + [char]10
+  $importB64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($importText))
+  $imp = Post-Json "/ragops/batch-jobs" @{ name=("contract-batch-import-" + $stamp); questions=@(); kbIds=@($kbId); fileName="qs.csv"; content=$importB64 }
+  if ($imp.code -eq 0 -and [int]$imp.data.total -eq 2) {
+    Ok ("导入问题清单 (total=" + $imp.data.total + "，表头已剔除，base64=csv)")
+    $importJobId = $imp.data.id
+  } else {
+    Bad "导入问题清单" ("code=" + $imp.code + " total=" + $imp.data.total + " msg=" + $imp.message + " want total=2")
+  }
+  if ($importJobId) {
+    $run2 = Post-Json ("/ragops/batch-jobs/" + $importJobId + "/run") $null
+    if ($run2.code -eq 0) { Ok ("导入任务运行 (done=" + $run2.data.done + "/" + $run2.data.total + ")") } else { Bad "导入任务运行" ("code=" + $run2.code + " msg=" + $run2.message) }
+    $dl2 = Get-Json ("/ragops/batch-jobs/" + $importJobId)
+    $items2 = @($dl2.data.items).Count
+    if ($dl2.code -eq 0 -and $items2 -eq 2) { Ok ("导入任务条目数一致 (items=" + $items2 + ")") } else { Bad "导入任务条目数一致" ("items=" + $items2) }
+  }
+  # 负例：既无问题也无文件 -> 应拒
+  $neg1 = Post-Raw "/ragops/batch-jobs" @{ name=("contract-batch-neg-" + $stamp); questions=@() }
+  if ([int]$neg1.StatusCode -eq 400) { Ok "拒绝空问题清单 (400)" } else { Bad "拒绝空问题清单" ("status=" + $neg1.StatusCode + " want 400") }
+  # 负例：非法 base64 -> 应拒
+  $neg2 = Post-Raw "/ragops/batch-jobs" @{ name=("contract-batch-neg-" + $stamp); questions=@(); fileName="qs.csv"; content="!!!not-base64!!!" }
+  if ([int]$neg2.StatusCode -eq 400) { Ok "拒绝非法 base64 (400)" } else { Bad "拒绝非法 base64" ("status=" + $neg2.StatusCode + " want 400") }
+  # 负例：只有表头 -> 应拒（回归「表头剔除」修复）
+  $hdrB64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("问题" + [char]10))
+  $neg3 = Post-Raw "/ragops/batch-jobs" @{ name=("contract-batch-neg-" + $stamp); questions=@(); fileName="qs.csv"; content=$hdrB64 }
+  if ([int]$neg3.StatusCode -eq 400) { Ok "拒绝仅表头文件 (400)" } else { Bad "拒绝仅表头文件" ("status=" + $neg3.StatusCode + " want 400") }
   # ---- ③ 导出 xlsx ----
   Write-Host "[3] 导出 xlsx" -ForegroundColor Cyan
   $exp = Get-Raw ("/ragops/batch-jobs/" + $jobId + "/export")
@@ -186,6 +224,28 @@ try {
     Bad "缺口分页可读" ("code=" + $gaps.code + " data=" + ($gaps.data | ConvertTo-Json -Compress))
   }
 
+  # ---- ④.5 缺口状态流转：关闭 / 忽略 / 重开 + 删除（回归 §33）----
+  Write-Host "[4.5] 知识缺口：关闭 / 忽略 / 重开 / 删除" -ForegroundColor Cyan
+  $g = Post-Json "/ragops/gaps" @{ question=("contract-batch-gap-" + $stamp); cluster="contract"; status="open" }
+  if ($g.code -eq 0 -and $g.data.status -eq "open") { $gapId = $g.data.id; Ok ("登记缺口 (id=" + $gapId + ", status=open)") }
+  else { Bad "登记缺口" ("code=" + $g.code + " msg=" + $g.message) }
+  if ($gapId) {
+    $before = Get-Json "/ragops/gaps?page=1&pageSize=1"
+    $totalBefore = [int]$before.data.total
+    $rv = Put-Json ("/ragops/gaps/" + $gapId) @{ status="resolved" }
+    if ($rv.code -eq 0 -and $rv.data.status -eq "resolved") { Ok "缺口关闭 (resolved)" } else { Bad "缺口关闭" ("code=" + $rv.code + " status=" + $rv.data.status + " msg=" + $rv.message) }
+    $ig = Put-Json ("/ragops/gaps/" + $gapId) @{ status="ignored" }
+    if ($ig.code -eq 0 -and $ig.data.status -eq "ignored") { Ok "缺口忽略 (ignored)" } else { Bad "缺口忽略" ("code=" + $ig.code + " status=" + $ig.data.status) }
+    $ro = Put-Json ("/ragops/gaps/" + $gapId) @{ status="open" }
+    if ($ro.code -eq 0 -and $ro.data.status -eq "open") { Ok "缺口重新打开 (open)" } else { Bad "缺口重新打开" ("code=" + $ro.code + " status=" + $ro.data.status) }
+    $badSt = Invoke-WebRequest -Uri ("$Api/ragops/gaps/" + $gapId) -Method Put -Headers $H -Body '{"status":"nope"}' -ContentType "application/json" -SkipHttpErrorCheck -TimeoutSec 60
+    if ([int]$badSt.StatusCode -eq 400) { Ok "拒绝非法状态 (400)" } else { Bad "拒绝非法状态" ("status=" + $badSt.StatusCode + " want 400") }
+    $del = Del-Json ("/ragops/gaps?ids=" + $gapId)
+    if ([int]$del.StatusCode -eq 200) { Ok "缺口删除 (200)" } else { Bad "缺口删除" ("status=" + $del.StatusCode) }
+    $after = Get-Json "/ragops/gaps?page=1&pageSize=1"
+    if ([int]$after.data.total -eq ($totalBefore - 1)) { Ok ("缺口数已回落 (" + $totalBefore + " -> " + $after.data.total + ")") } else { Bad "缺口数回落" ("before=" + $totalBefore + " after=" + $after.data.total) }
+    $gapId = $null
+  }
   # ---- 鉴权：匿名应被拒 ----
   try {
     Invoke-RestMethod -Uri "$Api/ragops/batch-jobs" -Method Get | Out-Null
@@ -200,11 +260,15 @@ finally {
   Write-Host "[5] 清理与复查" -ForegroundColor Cyan
   try {
     if ($jobId) { Del-Json ("/ragops/batch-jobs/" + $jobId) | Out-Null }
+    if ($importJobId) { Del-Json ("/ragops/batch-jobs/" + $importJobId) | Out-Null }
+    if ($gapId) { Del-Json ("/ragops/gaps?ids=" + $gapId) | Out-Null }
     if ($docId) { Del-Json ("/ragdocs?ids=" + $docId) | Out-Null }
     if ($kbId)  { Del-Json ("/ragkbs/" + $kbId) | Out-Null }
 
     $left = 0
     if ($jobId) { if ((Get-Raw ("/ragops/batch-jobs/" + $jobId)).StatusCode -ne 404) { $left++ } }
+    if ($importJobId) { if ((Get-Raw ("/ragops/batch-jobs/" + $importJobId)).StatusCode -ne 404) { $left++ } }
+    if ($gapId) { $left++ }   # 缺口已在本步删除；若残留则计入
     if ($kbId)  { if ((Get-Raw ("/ragkbs/" + $kbId)).StatusCode -ne 404) { $left++ } }
     if ($kbId)  {
       $dl = Get-Json ("/ragdocs?kbId=" + $kbId + "&pageSize=50")

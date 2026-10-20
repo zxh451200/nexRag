@@ -136,6 +136,11 @@ type GapForm struct {
 	Status   string  `json:"status"`
 }
 
+// GapStatusForm 是更新缺口状态的请求体（open / resolved / ignored）。
+type GapStatusForm struct {
+	Status string `json:"status" binding:"required,oneof=open resolved ignored"`
+}
+
 // GapAnalyzeResult 是缺口分析结果。
 type GapAnalyzeResult struct {
 	Scanned int    `json:"scanned"`
@@ -163,8 +168,10 @@ type BatchJobView struct {
 // BatchJobForm 是创建批量任务的请求体。
 type BatchJobForm struct {
 	Name      string   `json:"name" binding:"required,max=255"`
-	Questions []string `json:"questions" binding:"required,min=1"`
+	Questions []string `json:"questions"` // 可直接给问题，或用 fileName + content 导入
 	KBIDs     []string `json:"kbIds"`
+	FileName  string   `json:"fileName"`
+	Content   string   `json:"content"` // base64（允许 data URL 前缀）：xlsx / csv / txt
 }
 
 // BatchItemView 是批量条目的接口表示。

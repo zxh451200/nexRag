@@ -313,6 +313,30 @@ func (h *Handler) AnalyzeGaps(c *gin.Context) {
 	respond(c, v, err)
 }
 
+// UpdateGap PUT /ragops/gaps/:id
+func (h *Handler) UpdateGap(c *gin.Context) {
+	id, ok := paramID(c)
+	if !ok {
+		return
+	}
+	var f GapStatusForm
+	if !response.BindJSON(c, &f) {
+		return
+	}
+	v, err := h.svc.UpdateGapStatus(c.Request.Context(), id, f.Status)
+	respond(c, v, err)
+}
+
+// DeleteGapsBatch DELETE /ragops/gaps?ids=1,2
+func (h *Handler) DeleteGapsBatch(c *gin.Context) {
+	ids := parseIDs(strings.Split(c.Query("ids"), ","))
+	if len(ids) == 0 {
+		response.Fail(c, response.BadRequest("error.bad_request"))
+		return
+	}
+	respond(c, nil, h.svc.DeleteGaps(c.Request.Context(), ids))
+}
+
 // ---- 批量问答 ----
 
 // ListBatchJobs GET /ragops/batch-jobs

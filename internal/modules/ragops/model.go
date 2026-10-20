@@ -33,8 +33,9 @@ const (
 
 // 知识缺口状态。
 const (
-	GapOpen    = "open"
-	GapIgnored = "ignored"
+	GapOpen     = "open"
+	GapIgnored  = "ignored"
+	GapResolved = "resolved"
 )
 
 // EvalSet 对应表 biz_rag_eval_set。

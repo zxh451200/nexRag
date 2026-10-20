@@ -73,10 +73,12 @@ defineMock([
   { method: 'GET', url: '/ragops/gaps', handler: ({ query }) => page(gaps, query) },
   { method: 'POST', url: '/ragops/gaps/analyze', handler: () => { const created = 1; gaps = [{ id: genId(), day, question: '新缺口问题', hits: 0, topScore: 0, cluster: '其他', status: 'open', createdAt: new Date().toISOString() }, ...gaps]; return { scanned: 10, created, note: '模拟分析' } } },
   { method: 'POST', url: '/ragops/gaps', handler: ({ body }) => { const row: Gap = { ...(body as any), id: genId(), createdAt: new Date().toISOString() }; gaps = [row, ...gaps]; return row } },
+  { method: 'PUT', url: '/ragops/gaps/:id', handler: ({ params, body }) => { const b = body as any; gaps = gaps.map((g) => (g.id === params.id ? { ...g, status: b.status } : g)); return gaps.find((g) => g.id === params.id) } },
+  { method: 'DELETE', url: '/ragops/gaps', handler: ({ query }) => { const ids = String((query as any).ids ?? '').split(',').filter(Boolean); gaps = gaps.filter((g) => !ids.includes(g.id)); return null } },
 
   // 批量
   { method: 'GET', url: '/ragops/batch-jobs', handler: ({ query }) => page(jobs, query) },
-  { method: 'POST', url: '/ragops/batch-jobs', handler: ({ body }) => { const now = new Date().toISOString(); const b = body as any; const row: BatchJob = { id: genId(), name: b.name, kbIds: b.kbIds ?? [], status: 'pending', total: (b.questions ?? []).length, done: 0, resultFile: '', error: '', startedAt: null, finishedAt: null, createdAt: now }; jobs = [row, ...jobs]; return row } },
+  { method: 'POST', url: '/ragops/batch-jobs', handler: ({ body }) => { const now = new Date().toISOString(); const b = body as any; const row: BatchJob = { id: genId(), name: b.name, kbIds: b.kbIds ?? [], status: 'pending', total: (b.questions ?? []).length || (b.fileName ? 1 : 0), done: 0, resultFile: '', error: '', startedAt: null, finishedAt: null, createdAt: now }; jobs = [row, ...jobs]; return row } },
   { method: 'GET', url: '/ragops/batch-jobs/:id/export', handler: () => ({ ok: true }) },
   { method: 'GET', url: '/ragops/batch-jobs/:id', handler: ({ params }) => ({ job: findJob(params.id), items: [] }) },
   { method: 'DELETE', url: '/ragops/batch-jobs/:id', handler: ({ params }) => { jobs = jobs.filter((x) => x.id !== params.id); return null } },

@@ -14,6 +14,7 @@ import (
 	"flag"
 	"fmt"
 	"hash/fnv"
+	"io"
 	"log"
 	"math"
 	"net/http"
@@ -30,6 +31,8 @@ func main() {
 	mux.HandleFunc("/v1/embeddings", func(w http.ResponseWriter, r *http.Request) { handleEmbeddings(w, r, *dim) })
 	mux.HandleFunc("/v1/rerank", handleRerank)
 	mux.HandleFunc("/v1/chat/completions", handleChat)
+	mux.HandleFunc("/v1/audio/transcriptions", handleTranscriptions)
+	mux.HandleFunc("/v1/audio/speech", handleSpeech)
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
@@ -230,4 +233,55 @@ func handleChat(w http.ResponseWriter, r *http.Request) {
 	if fl != nil {
 		fl.Flush()
 	}
+}
+
+// handleTranscriptions 模拟 OpenAI /audio/transcriptions：接收 multipart file，返回 {"text": ...}。
+func handleTranscriptions(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid multipart form")
+		return
+	}
+	file, hdr, err := r.FormFile("file")
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "missing multipart field 'file'")
+		return
+	}
+	defer file.Close()
+	n, _ := io.Copy(io.Discard, file)
+	if n == 0 {
+		writeErr(w, http.StatusBadRequest, "empty audio file")
+		return
+	}
+	name := "audio"
+	if hdr != nil && strings.TrimSpace(hdr.Filename) != "" {
+		name = hdr.Filename
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"text": "mock 转写：" + name})
+}
+
+// handleSpeech 模拟 OpenAI /audio/speech：接收 JSON {input,...}，返回 audio/mpeg 字节。
+func handleSpeech(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	m, ok := decodeMap(r)
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	text, _ := m["input"].(string)
+	if strings.TrimSpace(text) == "" {
+		writeErr(w, http.StatusBadRequest, "input is required")
+		return
+	}
+	// 真实 TTS 由外部服务提供；这里返回一段最小的伪 mp3 字节，供链路自证。
+	payload := append([]byte("ID3\x03\x00\x00\x00\x00\x00\x00mock-tts:"), []byte(text)...)
+	w.Header().Set("Content-Type", "audio/mpeg")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(payload)
 }

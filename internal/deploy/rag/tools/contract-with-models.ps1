@@ -70,6 +70,7 @@ try {
   if ($Full) {
     Write-Host "`n[full] 复用 contract-smoke.ps1（模型已配好）" -ForegroundColor Cyan
     & pwsh -File (Join-Path $PSScriptRoot "contract-smoke.ps1") -BaseUrl $BaseUrl
+    & pwsh -File (Join-Path $PSScriptRoot "contract-voice.ps1") -BaseUrl $BaseUrl -MockUrl $MockUrl
   }
 }
 finally {

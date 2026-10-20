@@ -90,10 +90,11 @@ export type WorkflowQuery = PageQuery
 
 const KEY = ['ragorch'] as const
 
-export function useWorkflowList(query: WorkflowQuery) {
+export function useWorkflowList(query: WorkflowQuery, enabled = true) {
   return useQuery({
     queryKey: [...KEY, 'list', query],
     queryFn: () => api.get<Page<Workflow>>('/ragorches/workflows', query),
+    enabled,
     placeholderData: keepPreviousData,
   })
 }

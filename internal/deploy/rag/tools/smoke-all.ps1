@@ -7,7 +7,8 @@
 param(
   [int]$ServerPort = 18080,
   [int]$MockPort   = 19090,
-  [switch]$NoBuild
+  [switch]$NoBuild,
+  [switch]$WithPages
 )
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..\..\..\..")).Path
@@ -76,6 +77,17 @@ try {
   Write-Host "`n=== 5. check-pages.ps1（静态审计）===" -ForegroundColor Cyan
   & pwsh -File (Join-Path $PSScriptRoot "check-pages.ps1")
   $script:results += [pscustomobject]@{ Name = "check-pages"; Exit = $LASTEXITCODE }
+
+  if ($WithPages) {
+    Write-Host "`n=== 6. verify-pages.ps1（前端逐页联调：真实后端 + 真实 MySQL + Chrome）===" -ForegroundColor Cyan
+    $pwDir = if ($env:RAGV_PW_DIR) { $env:RAGV_PW_DIR } else { Join-Path $env:TEMP "ragpw" }
+    if (-not (Test-Path (Join-Path $pwDir "node_modules\playwright-core"))) {
+      Write-Host ("  [skip] 未找到 playwright-core 于 " + $pwDir + "（先 npm i playwright-core），跳过 verify-pages") -ForegroundColor Yellow
+    } else {
+      & pwsh -File (Join-Path $PSScriptRoot "verify-pages.ps1") -ServerPort $ServerPort -SkipServerStart -Chat
+      $script:results += [pscustomobject]@{ Name = "verify-pages"; Exit = $LASTEXITCODE }
+    }
+  }
 }
 finally {
   Stop-Named "nexadmin-server"; Stop-Named "mockmodel"

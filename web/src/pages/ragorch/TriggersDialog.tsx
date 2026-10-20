@@ -38,7 +38,7 @@ function emptyForm(): TriggerForm {
 function TriggerFormDialog({ open, onOpenChange, editing }: { open: boolean; onOpenChange: (o: boolean) => void; editing: Trigger | null }) {
   const { t } = useTranslation()
   const save = useSaveTrigger()
-  const { data: wfData } = useWorkflowList({ page: 1, pageSize: 100 })
+  const { data: wfData } = useWorkflowList({ page: 1, pageSize: 100 }, open)
   const workflows = wfData?.list ?? []
   const [form, setForm] = useState<TriggerForm>(emptyForm)
 

@@ -110,6 +110,7 @@
         "name": "Name",
         "config": "Config (JSON)",
         "configHint": "Values are secrets, stored encrypted and always masked as ******** on read",
+        "unsupportedHint": "Fetching for this kind is not implemented yet, so it cannot sync. Use web / api / db or another supported kind.",
         "lastSyncAt": "Last sync"
       },
       "status": {

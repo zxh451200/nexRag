@@ -197,8 +197,24 @@ func fetchSyncItems(ctx context.Context, kind string, cfg map[string]string, pla
 		return fetchAPI(ctx, cfg, opts)
 	case "db":
 		return fetchDB(ctx, cfg, platformDB)
+	case "confluence":
+		return fetchConfluence(ctx, cfg, opts)
+	case "jira":
+		return fetchJira(ctx, cfg, opts)
+	case "gitlab":
+		return fetchGitLab(ctx, cfg, opts)
+	case "gdrive":
+		return fetchGDrive(ctx, cfg, opts)
+	case "notion":
+		return fetchNotion(ctx, cfg, opts)
+	case "sharepoint":
+		return fetchSharePoint(ctx, cfg, opts)
+	case "feishu":
+		return fetchFeishu(ctx, cfg, opts)
+	case "s3":
+		return fetchS3(ctx, cfg, opts)
 	default:
-		return nil, nil, fmt.Errorf("数据源类型 %q 暂不支持", kind)
+		return nil, nil, fmt.Errorf("数据源类型 %q 暂不支持（已支持: web, api, db, confluence, jira, gitlab, gdrive, notion, sharepoint, feishu, s3）", kind)
 	}
 }
 

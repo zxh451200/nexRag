@@ -41,6 +41,10 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 	r.POST("/ragorches/workflows/:id/versions", core.Perm("ragorch:edit"), audit("create"), h.CreateVersion)
 	r.GET("/ragorches/workflows/:id/versions/:vid", core.Perm("ragorch:list"), h.GetVersion)
 	r.POST("/ragorches/workflows/:id/versions/:vid/publish", core.Perm("ragorch:edit"), audit("publish"), h.PublishVersion)
+
+	// 触发器（定时 / Webhook / 事件）
+	registerTriggerRoutes(r, d, h)
+	startTriggerEngine(d.DB, d.Log, d.OnClose)
 }
 
 // audit 请求时再取 log.Default()（业务模块的 init 早于内置模块，Register 时缓存会拿到 nil）。

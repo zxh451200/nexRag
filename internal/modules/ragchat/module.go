@@ -68,4 +68,8 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 	r.POST("/ragchats/prompts", core.Perm("ragchat:edit"), audit("ragchat", "create"), h.CreatePrompt)
 	r.PUT("/ragchats/prompts/:id", core.Perm("ragchat:edit"), audit("ragchat", "update"), h.UpdatePrompt)
 	r.DELETE("/ragchats/prompts/:id", core.Perm("ragchat:delete"), audit("ragchat", "delete"), h.DeletePrompt)
+
+	// 归档（会话 / 消息分区归档）
+	registerArchiveRoutes(r, h)
+	startArchiveTicker(d.DB, d.Log, d.OnClose)
 }

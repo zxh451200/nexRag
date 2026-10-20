@@ -1,7 +1,7 @@
 # smoke-all.ps1 —— 一键全绿冒烟：构建并拉起 nexadmin-server + mockmodel，依次跑
 #   e2e-smoke.ps1（端到端能力）、contract-with-models.ps1 -Full（对外 API 契约 20/0 + 语音 6/0）、
 #   check-pages.ps1（前端逐页就绪度静态审计），跑完自动停进程并汇总。
-#   （另含 contract-dag/archive/trigger/sync/quota/batch/app-model/ragapi-admin/acl/chat/channel-api 十组端到端契约）
+#   （另含 contract-dag/archive/trigger/sync/quota/batch/app-model/ragapi-admin/acl/chat/channel-api 十一组端到端契约、check-pages 静态审计、license-audit 许可体检）
 #
 # 前置：本机 MySQL（config/config.yaml 已指向）、go、pwsh7、node。无需 Docker / 无需外部大模型。
 # 用法：pwsh -File internal/deploy/rag/tools/smoke-all.ps1 [-ServerPort 18080] [-MockPort 19090] [-NoBuild]
@@ -137,6 +137,10 @@ try {
       $script:results += [pscustomobject]@{ Name = "verify-pages"; Exit = $LASTEXITCODE }
     }
   }
+
+  Write-Host "`n=== 7. license-audit.ps1（许可合规体检：全链路宽松许可，零商业授权）===" -ForegroundColor Cyan
+  & pwsh -File (Join-Path $PSScriptRoot "license-audit.ps1") -Out (Join-Path $root "data\sbom")
+  $script:results += [pscustomobject]@{ Name = "license-audit"; Exit = $LASTEXITCODE }
 }
 finally {
   Stop-Named "nexadmin-server"; Stop-Named "mockmodel"

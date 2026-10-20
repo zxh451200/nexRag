@@ -32,7 +32,9 @@ $promptName2 = "chat-smoke-prompt2-" + $stamp
 $ticketQ    = "chat-smoke ticket " + $stamp
 $annQ       = "chat-smoke annotation " + $stamp
 $unknownId  = "999999999999999999"
-$mysqlExe   = "D:\chengxu\phpstudy_pro\Extensions\MySQL8.0.12\bin\mysql.exe"
+$mysqlExe = if ($env:NEXRAG_MYSQL_EXE) { $env:NEXRAG_MYSQL_EXE }
+  elseif (Test-Path 'D:\chengxu\phpstudy_pro\Extensions\MySQL8.0.12\bin\mysql.exe') { 'D:\chengxu\phpstudy_pro\Extensions\MySQL8.0.12\bin\mysql.exe' }
+  else { (Get-Command mysql -ErrorAction SilentlyContinue).Source }
 
 $convId = $null; $msgId = $null; $ticketId = $null; $promptId = $null; $annId = $null
 $H = $null

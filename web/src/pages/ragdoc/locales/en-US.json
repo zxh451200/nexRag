@@ -109,7 +109,7 @@
         "kind": "Kind",
         "name": "Name",
         "config": "Config (JSON)",
-        "configHint": "Values are secrets, stored encrypted and always masked as ******** on read",
+        "configHint": "Values are secrets, stored encrypted and masked as ******** on read. See module notes for per-kind keys (e.g. s3: endpoint/region/bucket/accessKey/secretKey; dingtalk: appKey/appSecret/workspaceId).",
         "unsupportedHint": "Fetching for this kind is not implemented yet, so it cannot sync. Use web / api / db or another supported kind.",
         "lastSyncAt": "Last sync"
       },

@@ -30,7 +30,7 @@ export const SYNC_KINDS: SyncSourceKind[] = [
 ]
 
 /** 后端 fetchSyncItems 尚未实现拉取的 kind：前端提前提示，避免配置了却永远同步不了。 */
-export const SYNC_UNSUPPORTED_KINDS: SyncSourceKind[] = ['dingtalk']
+export const SYNC_UNSUPPORTED_KINDS: SyncSourceKind[] = []
 
 export interface SyncSourceFormDialogProps {
   open: boolean

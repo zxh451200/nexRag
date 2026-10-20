@@ -1,5 +1,5 @@
 # contract-sync.ps1 —— 数据源同步契约自证（真实后端 + 真实 MySQL + 本地 mockmodel 假 SaaS 上游）。
-# 覆盖 kind=confluence/jira/gitlab/gdrive/notion/sharepoint/feishu/s3：
+# 覆盖 kind=confluence/jira/gitlab/gdrive/notion/sharepoint/feishu/s3 + dingtalk + s3(SigV4)：
 #   建同步源 -> 跑同步（真实 HTTP 拉取 -> 变更检测 -> 摄入知识库）-> 断言文档落库 -> 清理并复查删净。
 # 用法：$env:NEXADMIN_SERVER_PORT='18080'; <起服务>; <起 mockmodel>; pwsh -File internal/deploy/rag/tools/contract-sync.ps1
 param(
@@ -53,31 +53,37 @@ $cases = @(
   @{ kind="notion";     expect=1; cfg=@{ baseUrl="$Mock/mock/notion"; token="t" } },
   @{ kind="sharepoint"; expect=1; cfg=@{ baseUrl="$Mock/mock/graph"; siteId="mock-site"; token="t" } },
   @{ kind="feishu";     expect=1; cfg=@{ baseUrl="$Mock/mock/feishu"; appId="cli_mock"; appSecret="s"; docIds="doxmock" } },
-  @{ kind="s3";         expect=1; cfg=@{ listUrl="$Mock/mock/s3/list"; objectUrlTemplate="$Mock/mock/s3/objects/{key}" } }
+  @{ kind="s3";         expect=1; cfg=@{ listUrl="$Mock/mock/s3/list"; objectUrlTemplate="$Mock/mock/s3/objects/{key}" } },
+  @{ kind="dingtalk"; expect=2; cfg=@{ baseUrl="$Mock/mock/dingtalk"; appKey="k"; appSecret="s"; workspaceId="WS1"; exts=".md,.txt" }; check={ param($run) if ([int]$run.data.added -lt 2) { throw ("dingtalk added=" + $run.data.added + " want>=2") }; if ([int]$run.data.total -lt 2) { throw ("dingtalk total=" + $run.data.total + " want>=2") } } }
+  @{ kind="s3"; label="s3-sigv4"; expect=2; cfg=@{ endpoint="$Mock/mock/s3sig"; region="us-east-1"; bucket="bucket"; accessKey="AKIDEXAMPLE"; secretKey="secret"; prefix="sig/"; exts=".md,.txt" }; check={ param($run) if ([int]$run.data.added -lt 2) { throw ("s3-sigv4 added=" + $run.data.added + " want>=2") } } }
 )
 
+$expectTotal = 0
+foreach ($c in $cases) { $expectTotal += [int]$c.expect }
 foreach ($c in $cases) {
   $kind = $c.kind
+  $label = if ($c.ContainsKey("label")) { $c.label } else { $kind }
   try {
     $cfg = @{ allowPrivate = "true" }
     foreach ($k in $c.cfg.Keys) { $cfg[$k] = $c.cfg[$k] }
-    $src = Post-Json "/ragdocs/sync-sources" @{ kbId=$kbId; kind=$kind; name="contract-sync-$kind"; enabled=$true; config=$cfg }
+    $src = Post-Json "/ragdocs/sync-sources" @{ kbId=$kbId; kind=$kind; name="contract-sync-$label"; enabled=$true; config=$cfg }
     if ($src.code -ne 0) { throw ("create code=" + $src.code + " msg=" + $src.message) }
     $srcIds += $src.data.id
     $run = Post-Json "/ragdocs/sync-sources/$($src.data.id)/run" $null
     if ($run.code -ne 0) { throw ("run code=" + $run.code + " msg=" + $run.message) }
     $touched = [int]$run.data.added + [int]$run.data.updated
     if ($touched -lt $c.expect) { throw ("摄入不足 added=" + $run.data.added + " updated=" + $run.data.updated + " want>=" + $c.expect) }
-    Ok ($kind + " sync (added=" + $run.data.added + " updated=" + $run.data.updated + " total=" + $run.data.total + ")")
+    if ($c.ContainsKey("check")) { & $c.check $run }
+    Ok ($label + " sync (added=" + $run.data.added + " updated=" + $run.data.updated + " total=" + $run.data.total + ")")
   } catch {
-    Bad ($kind + " sync") $_.Exception.Message
+    Bad ($label + " sync") $_.Exception.Message
   }
 }
 
 $newIds = @()
 try {
   foreach ($d in (Get-Json "/ragdocs?kbId=$kbId&pageSize=200").data.list) { if (-not $beforeIds.ContainsKey($d.id)) { $newIds += $d.id } }
-  if ($newIds.Count -lt 10) { throw ("新增文档 " + $newIds.Count + " 篇，期望 >= 10") }
+  if ($newIds.Count -lt $expectTotal) { throw ("新增文档 " + $newIds.Count + " 篇，期望 >= $expectTotal") }
   Ok ("documents ingested (" + $newIds.Count + " new)")
 } catch { Bad "documents ingested" $_.Exception.Message }
 

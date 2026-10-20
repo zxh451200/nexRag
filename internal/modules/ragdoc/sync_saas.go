@@ -1,7 +1,7 @@
 package ragdoc
 
 // 本文件实现 SaaS / 对象存储类数据源的「真实拉取」：
-// kind ∈ {confluence, jira, gitlab, gdrive, notion, sharepoint, feishu, s3}。
+// kind ∈ {confluence, jira, gitlab, gdrive, notion, sharepoint, feishu, dingtalk, s3}。
 //
 // 与 sync_fetch.go 的约定一致：config 是 map[string]string（值经 core/secret 加密存储），
 // baseUrl 一律可覆盖（便于私有化部署与 httptest 单测），allowPrivate 控制是否允许私网 / 回环地址。
@@ -16,15 +16,22 @@ package ragdoc
 //   notion:     {"token":"<integration>","notionVersion":"2022-06-28","query":"roadmap"}
 //   sharepoint: {"siteId":"contoso.sharepoint.com,<site>,<web>","token":"<Graph>","folder":"Shared Documents"}
 //   feishu:     {"appId":"cli_x","appSecret":"<secret>","docIds":["doxcnXXXX"]}   或 {"token":"<tenant_access_token>",...}
-//   s3:         {"listUrl":"<预签名 ListObjectsV2 URL>","objectUrlTemplate":"https://host/bucket/{key}","exts":[".md"]}
+//   dingtalk:   {"appKey":"<appKey>","appSecret":"<appSecret>","workspaceId":"<ws>","exts":[".md"]}
+//                或 {"token":"<access_token>","docIds":["<dentryUuid>"]}；正文 / 列表路径可用 contentPathTemplate / listPathTemplate 覆盖
+//   s3:         {"endpoint":"https://s3.<region>.amazonaws.com","region":"<region>","bucket":"<bucket>","accessKey":"<AK>","secretKey":"<SK>","prefix":"docs/","exts":[".md"]}
+//                （内置 AWS SigV4 签名，path-style）；也可用预签名模式：{"listUrl":"<预签名 ListObjectsV2 URL>","objectUrlTemplate":"https://host/bucket/{key}"}
+// 注意：config 的值都是字符串——列表类（如 exts）写成逗号分隔串 "exts":".md,.txt"，或 JSON 数组文本 "exts":"[\".md\",\".txt\"]"。
 //
-// 诚实边界：s3 不实现 SigV4 签名，改用「预签名 listUrl + 对象 URL 模板」；需要签名的场景请用 kind=api。
-// dingtalk 暂未实现（钉钉文档接口不稳定），会返回明确的「暂不支持」错误。
+// s3 支持两种鉴权：① 提供 accessKey/secretKey（+region/bucket/endpoint）→ 内置 AWS SigV4 签名；② 预签名 listUrl + 对象 URL 模板。
+// dingtalk：accessToken 走 POST /v1.0/oauth2/accessToken（appKey/appSecret），后续请求带 x-acs-dingtalk-access-token 头。
 
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -33,8 +40,10 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -791,6 +800,9 @@ type s3ListResult struct {
 }
 
 func fetchS3(ctx context.Context, cfg map[string]string, opts syncOptions) ([]syncItem, []string, error) {
+	if accessKey, secretKey := cfgGet(cfg, "accessKey"), cfgGet(cfg, "secretKey"); accessKey != "" && secretKey != "" {
+		return fetchS3SigV4(ctx, cfg, opts, accessKey, secretKey)
+	}
 	listURL := cfgGet(cfg, "listUrl")
 	template := cfgGet(cfg, "objectUrlTemplate")
 	if template == "" {
@@ -848,4 +860,389 @@ func fetchS3(ctx context.Context, cfg map[string]string, opts syncOptions) ([]sy
 func nodeAt(root any, p string) any {
 	v, _ := lookupPath(root, p)
 	return v
+}
+
+// ---------- 钉钉文档 ----------
+
+// fetchDingtalk 拉取钉钉文档：
+//
+//	鉴权：token 直填，或用 appKey/appSecret 走 POST /v1.0/oauth2/accessToken 换取；
+//	清单：显式 docIds，或用 workspaceId 走 listPathTemplate（默认 /v1.0/doc/workspaces/{workspaceId}/dentries）列目录；
+//	正文：按 contentPathTemplate（默认 /v1.0/doc/docs/{docId}）逐篇拉取。
+func fetchDingtalk(ctx context.Context, cfg map[string]string, opts syncOptions) ([]syncItem, []string, error) {
+	base := saasBase(cfg, "https://api.dingtalk.com")
+	max := saasMax(cfg)
+	client := newSyncHTTPClient(opts.allowPrivate)
+
+	token := cfgGet(cfg, "token")
+	if token == "" {
+		appKey, appSecret := cfgGet(cfg, "appKey"), cfgGet(cfg, "appSecret")
+		if appKey == "" || appSecret == "" {
+			return nil, nil, errors.New("dingtalk: 需要 token，或同时提供 appKey / appSecret 换取 accessToken")
+		}
+		raw, err := saasPOSTJSON(ctx, client, joinURL(base, "/v1.0/oauth2/accessToken"), nil,
+			map[string]string{"appKey": appKey, "appSecret": appSecret}, opts)
+		if err != nil {
+			return nil, nil, fmt.Errorf("dingtalk: 换取 accessToken 失败: %w", err)
+		}
+		var tr any
+		if err := saasDecode(raw, &tr); err != nil {
+			return nil, nil, fmt.Errorf("dingtalk: %w", err)
+		}
+		token = strings.TrimSpace(asString(nodeAt(tr, "accessToken")))
+		if token == "" {
+			return nil, nil, errors.New("dingtalk: 响应里没有 accessToken（请检查 appKey / appSecret）")
+		}
+	}
+	headers := saasHeaders(cfg, "bearer")
+	headers["x-acs-dingtalk-access-token"] = token
+
+	type dingDoc struct{ id, name string }
+	var docs []dingDoc
+	for _, id := range cfgList(cfg, "docIds") {
+		if id = strings.TrimSpace(id); id != "" {
+			docs = append(docs, dingDoc{id: id, name: id})
+		}
+	}
+
+	if len(docs) == 0 {
+		wsID := cfgGet(cfg, "workspaceId")
+		if wsID == "" {
+			return nil, nil, errors.New("dingtalk: 需要 docIds（文档 ID 列表）或 workspaceId（列目录）")
+		}
+		listTpl := cfgGet(cfg, "listPathTemplate")
+		if listTpl == "" {
+			listTpl = "/v1.0/doc/workspaces/{workspaceId}/dentries"
+		}
+		listPath := strings.ReplaceAll(listTpl, "{workspaceId}", url.PathEscape(wsID))
+		next := ""
+		for len(docs) < max {
+			u := withQuery(joinURL(base, listPath), "maxResults", strconv.Itoa(max-len(docs)))
+			u = withQuery(u, "nextToken", next)
+			raw, err := saasGET(ctx, client, u, headers, opts)
+			if err != nil {
+				return nil, nil, fmt.Errorf("dingtalk: 列文档失败: %w", err)
+			}
+			var root any
+			if err := saasDecode(raw, &root); err != nil {
+				return nil, nil, fmt.Errorf("dingtalk: %w", err)
+			}
+			els := toElements(nodeAt(root, "dentries"))
+			for _, el := range els {
+				if len(docs) >= max {
+					break
+				}
+				if strings.EqualFold(strings.TrimSpace(asString(nodeAt(el, "type"))), "folder") {
+					continue
+				}
+				id := asString(nodeAt(el, "dentryUuid"))
+				if id == "" {
+					id = asString(nodeAt(el, "dentryId"))
+				}
+				if id == "" {
+					id = asString(nodeAt(el, "docId"))
+				}
+				if id == "" {
+					continue
+				}
+				name := strings.TrimSpace(asString(nodeAt(el, "name")))
+				if name == "" {
+					name = id
+				}
+				docs = append(docs, dingDoc{id: id, name: name})
+			}
+			next = strings.TrimSpace(asString(nodeAt(root, "nextToken")))
+			if next == "" || len(els) == 0 {
+				break
+			}
+		}
+	}
+	if len(docs) == 0 {
+		return nil, nil, errors.New("dingtalk: 未取到任何文档（检查 workspaceId / docIds 或接口权限）")
+	}
+
+	contentTpl := cfgGet(cfg, "contentPathTemplate")
+	if contentTpl == "" {
+		contentTpl = "/v1.0/doc/docs/{docId}"
+	}
+	var items []syncItem
+	var warns []string
+	for _, dc := range docs {
+		if len(items) >= max {
+			break
+		}
+		cp := strings.ReplaceAll(contentTpl, "{docId}", url.PathEscape(dc.id))
+		cp = strings.ReplaceAll(cp, "{dentryUuid}", url.PathEscape(dc.id))
+		raw, err := saasGET(ctx, client, joinURL(base, cp), headers, opts)
+		if err != nil {
+			warns = append(warns, dc.id+": "+err.Error())
+			continue
+		}
+		items, warns = saasItem(items, warns, cfg, dc.name, dingtalkContent(raw), max)
+	}
+	return items, warns, nil
+}
+
+// dingtalkContent 从钉钉文档正文响应里取文本：JSON 取常见字段，非 JSON 视为纯文本。
+func dingtalkContent(raw []byte) string {
+	var root any
+	if err := saasDecode(raw, &root); err == nil && root != nil {
+		for _, p := range []string{"content", "data.content", "text", "data.text"} {
+			if s := strings.TrimSpace(asString(nodeAt(root, p))); s != "" {
+				return s
+			}
+		}
+		return saasText(root)
+	}
+	return string(raw)
+}
+
+// withQuery 在 URL 后追加一个查询参数（值为空则原样返回）。
+func withQuery(rawURL, key, val string) string {
+	if val == "" {
+		return rawURL
+	}
+	sep := "?"
+	if strings.Contains(rawURL, "?") {
+		sep = "&"
+	}
+	return rawURL + sep + key + "=" + url.QueryEscape(val)
+}
+
+// ---------- AWS SigV4（S3 直连签名） ----------
+
+// sigV4Signer 按 AWS Signature Version 4 对单个请求签名（service 固定 s3）。
+type sigV4Signer struct {
+	accessKey    string
+	secretKey    string
+	sessionToken string
+	region       string
+	service      string
+	now          time.Time
+}
+
+// sign 就地给 req 加上 x-amz-date / x-amz-content-sha256 / Authorization。
+func (s *sigV4Signer) sign(req *http.Request) {
+	payloadHash := hexSHA256(nil) // GET 无正文：SHA256("")
+	amzDate := s.now.UTC().Format("20060102T150405Z")
+	dateStamp := s.now.UTC().Format("20060102")
+
+	req.Header.Set("x-amz-date", amzDate)
+	req.Header.Set("x-amz-content-sha256", payloadHash)
+
+	host := req.Host
+	if host == "" {
+		host = req.URL.Host
+	}
+	canonHeaders := map[string]string{
+		"host":                 host,
+		"x-amz-content-sha256": payloadHash,
+		"x-amz-date":           amzDate,
+	}
+	if s.sessionToken != "" {
+		req.Header.Set("x-amz-security-token", s.sessionToken)
+		canonHeaders["x-amz-security-token"] = s.sessionToken
+	}
+	names := make([]string, 0, len(canonHeaders))
+	for k := range canonHeaders {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	var hb strings.Builder
+	for _, k := range names {
+		hb.WriteString(k)
+		hb.WriteString(":")
+		hb.WriteString(strings.TrimSpace(canonHeaders[k]))
+		hb.WriteString("\n")
+	}
+	signedHeaders := strings.Join(names, ";")
+
+	canonicalURI := awsURIEncode(req.URL.Path, false)
+	if canonicalURI == "" {
+		canonicalURI = "/"
+	}
+	canonicalRequest := strings.Join([]string{
+		req.Method,
+		canonicalURI,
+		canonicalQueryString(req.URL),
+		hb.String(),
+		signedHeaders,
+		payloadHash,
+	}, "\n")
+
+	scope := dateStamp + "/" + s.region + "/" + s.service + "/aws4_request"
+	stringToSign := strings.Join([]string{
+		"AWS4-HMAC-SHA256",
+		amzDate,
+		scope,
+		hexSHA256([]byte(canonicalRequest)),
+	}, "\n")
+
+	key := hmacSHA256([]byte("AWS4"+s.secretKey), dateStamp)
+	key = hmacSHA256(key, s.region)
+	key = hmacSHA256(key, s.service)
+	key = hmacSHA256(key, "aws4_request")
+	signature := hex.EncodeToString(hmacSHA256(key, stringToSign))
+
+	req.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential="+s.accessKey+"/"+scope+
+		", SignedHeaders="+signedHeaders+", Signature="+signature)
+}
+
+// get 发起经 SigV4 签名的 GET 并返回响应体。
+func (s *sigV4Signer) get(ctx context.Context, client *http.Client, rawURL string, opts syncOptions) ([]byte, error) {
+	if err := guardURL(ctx, rawURL, opts.allowPrivate); err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", syncUserAgent)
+	req.Header.Set("Accept", "*/*")
+	s.sign(req)
+	return doRead(client, req)
+}
+
+// doRead 发送请求并读取响应体（非 2xx 视为错误）。
+func doRead(client *http.Client, req *http.Request) ([]byte, error) {
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, syncMaxBodyBytes))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, clipName(string(raw)))
+	}
+	return raw, nil
+}
+
+func hmacSHA256(key []byte, data string) []byte {
+	h := hmac.New(sha256.New, key)
+	h.Write([]byte(data))
+	return h.Sum(nil)
+}
+
+func hexSHA256(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// awsURIEncode 按 AWS SigV4 规则做 RFC3986 百分号编码；encodeSlash=false 时保留 '/'。
+func awsURIEncode(s string, encodeSlash bool) string {
+	const unreserved = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~"
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case strings.IndexByte(unreserved, c) >= 0:
+			b.WriteByte(c)
+		case c == '/' && !encodeSlash:
+			b.WriteByte(c)
+		default:
+			b.WriteString(fmt.Sprintf("%%%02X", c))
+		}
+	}
+	return b.String()
+}
+
+// canonicalQueryString 生成 SigV4 规范化查询串：按 key、值排序后 AWS 百分号编码。
+func canonicalQueryString(u *url.URL) string {
+	values := u.Query()
+	keys := make([]string, 0, len(values))
+	for k := range values {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		vs := append([]string(nil), values[k]...)
+		sort.Strings(vs)
+		for _, v := range vs {
+			parts = append(parts, awsURIEncode(k, true)+"="+awsURIEncode(v, true))
+		}
+	}
+	return strings.Join(parts, "&")
+}
+
+// fetchS3SigV4 直连 S3（或兼容对象存储）并用 SigV4 签名，路径一律 path-style。
+func fetchS3SigV4(ctx context.Context, cfg map[string]string, opts syncOptions, accessKey, secretKey string) ([]syncItem, []string, error) {
+	region := cfgGet(cfg, "region")
+	if region == "" {
+		region = "us-east-1"
+	}
+	bucket := strings.TrimSpace(cfgGet(cfg, "bucket"))
+	if bucket == "" {
+		return nil, nil, errors.New("s3: 使用 SigV4 签名时需要 bucket")
+	}
+	host := cfgGet(cfg, "endpoint")
+	if host == "" {
+		host = cfgGet(cfg, "baseUrl")
+	}
+	if host == "" {
+		host = "https://s3." + region + ".amazonaws.com"
+	}
+	host = strings.TrimRight(host, "/")
+	prefix := cfgGet(cfg, "prefix")
+	max := saasMax(cfg)
+	client := newSyncHTTPClient(opts.allowPrivate)
+	signer := &sigV4Signer{accessKey: accessKey, secretKey: secretKey, sessionToken: cfgGet(cfg, "sessionToken"),
+		region: region, service: "s3", now: time.Now().UTC()}
+
+	var items []syncItem
+	var warns []string
+	next := ""
+	for len(items) < max {
+		q := url.Values{}
+		q.Set("list-type", "2")
+		if prefix != "" {
+			q.Set("prefix", prefix)
+		}
+		if next != "" {
+			q.Set("continuation-token", next)
+		}
+		q.Set("max-keys", strconv.Itoa(max-len(items)+1))
+		listURL := host + "/" + bucket + "?" + q.Encode()
+		raw, err := signer.get(ctx, client, listURL, opts)
+		if err != nil {
+			return nil, nil, fmt.Errorf("s3: 列对象失败: %w", err)
+		}
+		var res s3ListResult
+		if err := xml.Unmarshal(raw, &res); err != nil {
+			return nil, nil, fmt.Errorf("s3: 列表响应不是合法 ListBucketResult XML: %w", err)
+		}
+		for _, obj := range res.Contents {
+			if len(items) >= max {
+				break
+			}
+			key := strings.TrimSpace(obj.Key)
+			if key == "" || strings.HasSuffix(key, "/") || !saasExtAllowed(cfg, key) {
+				continue
+			}
+			objURL := host + "/" + bucket + "/" + s3EscapeKey(key)
+			body, ferr := signer.get(ctx, client, objURL, opts)
+			if ferr != nil {
+				warns = append(warns, key+": "+ferr.Error())
+				continue
+			}
+			items, warns = saasItem(items, warns, cfg, key, htmlToText(string(body)), max)
+		}
+		if !res.IsTruncated || res.NextContinuationToken == "" {
+			break
+		}
+		next = res.NextContinuationToken
+	}
+	return items, warns, nil
+}
+
+// s3EscapeKey 对对象 key 逐段做 URL 编码（保留 '/' 作为路径分隔）。
+func s3EscapeKey(key string) string {
+	parts := strings.Split(key, "/")
+	for i, p := range parts {
+		parts[i] = url.PathEscape(p)
+	}
+	return strings.Join(parts, "/")
 }

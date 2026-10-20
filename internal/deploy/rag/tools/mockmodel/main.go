@@ -287,7 +287,7 @@ func handleSpeech(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(payload)
 }
 
-// handleSaaS 是数据源同步（confluence / jira / gitlab / gdrive / notion / sharepoint / feishu / s3）的假上游，
+// handleSaaS 是数据源同步（confluence / jira / gitlab / gdrive / notion / sharepoint / feishu / dingtalk / s3 / s3-sigv4）的假上游，
 // 仅用于契约自证：让 contract-sync.ps1 能用真实 HTTP 跑通「拉取 -> 变更检测 -> 摄入知识库」。
 // 统一挂在 /mock/ 前缀下，各 kind 的 baseUrl 指向 http://<addr>/mock/<kind>。
 func handleSaaS(w http.ResponseWriter, r *http.Request) {
@@ -350,6 +350,50 @@ func handleSaaS(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>docs/mock-s3-handbook.md</Key><Size>12</Size></Contents></ListBucketResult>"))
 	case strings.Contains(p, "/mock/s3/objects/"): // s3 取对象
 		_, _ = w.Write([]byte("mock-s3 对象正文: " + strings.TrimPrefix(p, "/mock/s3/objects/")))
+	case strings.HasSuffix(p, "/v1.0/oauth2/accessToken"): // dingtalk 取 token
+		writeJSON(w, http.StatusOK, map[string]any{"accessToken": "ding-doc-token", "expireIn": 7200})
+	case strings.Contains(p, "/v1.0/doc/workspaces/") && strings.HasSuffix(p, "/dentries"): // dingtalk 目录列举
+		writeJSON(w, http.StatusOK, map[string]any{
+			"dentries": []any{
+				map[string]any{"dentryUuid": "d1", "name": "钉钉需求.md", "type": "file"},
+				map[string]any{"dentryUuid": "d2", "name": "钉钉接口.txt", "type": "file"},
+				map[string]any{"dentryUuid": "folder", "name": "目录", "type": "folder"},
+			},
+			"nextToken": "",
+		})
+	case strings.HasPrefix(p, "/mock/dingtalk/v1.0/doc/docs/"): // dingtalk 文档正文
+		switch p[strings.LastIndex(p, "/")+1:] {
+		case "d1":
+			writeJSON(w, http.StatusOK, map[string]any{"content": "# 钉钉需求\n正文 A"})
+		case "d2":
+			writeJSON(w, http.StatusOK, map[string]any{"content": "钉钉接口 正文 B"})
+		default:
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "unknown dingtalk doc: " + p})
+		}
+	case p == "/mock/s3sig/bucket": // s3 SigV4 列表（必须带签名头，未签名 403）
+		if !strings.HasPrefix(r.Header.Get("Authorization"), "AWS4-HMAC-SHA256") {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte("unsigned"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/xml")
+		_, _ = w.Write([]byte("<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>sig/a.md</Key><Size>10</Size></Contents><Contents><Key>sig/b.txt</Key><Size>10</Size></Contents><Contents><Key>dir/</Key><Size>0</Size></Contents></ListBucketResult>"))
+	case strings.HasPrefix(p, "/mock/s3sig/bucket/"): // s3 SigV4 取对象（必须带签名头）
+		if !strings.HasPrefix(r.Header.Get("Authorization"), "AWS4-HMAC-SHA256") {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte("unsigned"))
+			return
+		}
+		key := strings.TrimPrefix(p, "/mock/s3sig/bucket/")
+		switch key {
+		case "sig/a.md":
+			_, _ = w.Write([]byte("签名对象 a.md"))
+		case "sig/b.txt":
+			_, _ = w.Write([]byte("签名对象 b.txt"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte("no such key"))
+		}
 	default:
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "mock path not found: " + p})
 	}

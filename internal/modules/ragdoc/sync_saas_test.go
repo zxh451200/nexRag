@@ -2,14 +2,19 @@ package ragdoc
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"strings"
 	"testing"
 )
 
 func saasTestOpts() syncOptions { return syncOptions{allowPrivate: true} }
+
+// wjalrSecret 是 AWS 文档签名示例里的示例密钥，仅用于单测。
+const wjalrSecret = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY"
 
 func saasWriteJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -316,9 +321,9 @@ func TestSaaSFetchS3RequiresTemplate(t *testing.T) {
 }
 
 func TestSaaSFetchSyncItemsUnsupportedKind(t *testing.T) {
-	_, _, err := fetchSyncItems(context.Background(), "dingtalk", map[string]string{}, nil)
+	_, _, err := fetchSyncItems(context.Background(), "foobar", map[string]string{}, nil)
 	if err == nil {
-		t.Fatalf("want error for dingtalk")
+		t.Fatalf("want error for foobar")
 	}
 	if !strings.Contains(err.Error(), "暂不支持") {
 		t.Errorf("err = %v", err)
@@ -335,5 +340,113 @@ func TestSaaSSSRFBlockedByDefault(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "拦截") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestSaaSFetchDingtalk(t *testing.T) {
+	var gotToken string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/v1.0/oauth2/accessToken"):
+			saasWriteJSON(w, map[string]any{"accessToken": "ding-doc-token", "expireIn": 7200})
+		case strings.Contains(r.URL.Path, "/v1.0/doc/workspaces/") && strings.HasSuffix(r.URL.Path, "/dentries"):
+			saasWriteJSON(w, map[string]any{
+				"dentries": []any{
+					map[string]any{"dentryUuid": "d1", "name": "钉钉需求.md", "type": "file"},
+					map[string]any{"dentryUuid": "d2", "name": "钉钉接口.txt", "type": "file"},
+					map[string]any{"dentryUuid": "folder", "name": "目录", "type": "folder"},
+				},
+				"nextToken": "",
+			})
+		case strings.HasPrefix(r.URL.Path, "/v1.0/doc/docs/"):
+			gotToken = r.Header.Get("x-acs-dingtalk-access-token")
+			if path.Base(r.URL.Path) == "d1" {
+				saasWriteJSON(w, map[string]any{"content": "# 钉钉需求\n正文 A"})
+			} else {
+				saasWriteJSON(w, map[string]any{"content": "钉钉接口 正文 B"})
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	items, warns := saasFetchOK(t, fetchDingtalk, map[string]string{
+		"baseUrl": srv.URL, "appKey": "k", "appSecret": "s", "workspaceId": "WS1",
+	})
+	if len(items) != 2 {
+		t.Fatalf("items = %d (warns=%v), want 2（folder 应被跳过）", len(items), warns)
+	}
+	if items[0].Name != "钉钉需求.md" || !strings.Contains(items[0].Content, "正文 A") {
+		t.Errorf("item0 = %+v", items[0])
+	}
+	if items[1].Name != "钉钉接口.txt" || !strings.Contains(items[1].Content, "正文 B") {
+		t.Errorf("item1 = %+v", items[1])
+	}
+	if gotToken != "ding-doc-token" {
+		t.Errorf("x-acs-dingtalk-access-token = %q", gotToken)
+	}
+}
+
+func TestSaaSFetchDingtalkConfigError(t *testing.T) {
+	if _, _, err := fetchDingtalk(context.Background(), map[string]string{}, saasTestOpts()); err == nil {
+		t.Fatalf("want error when neither token nor appKey/appSecret")
+	}
+	if _, _, err := fetchDingtalk(context.Background(), map[string]string{"token": "t"}, saasTestOpts()); err == nil {
+		t.Fatalf("want error when neither docIds nor workspaceId")
+	}
+}
+
+func TestSaaSS3SigV4SignsRequests(t *testing.T) {
+	var auth, payloadHash, amzDate string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = r.Header.Get("Authorization")
+		payloadHash = r.Header.Get("x-amz-content-sha256")
+		amzDate = r.Header.Get("x-amz-date")
+		if strings.HasSuffix(r.URL.Path, "/bucket") {
+			if q := r.URL.Query(); q.Get("list-type") != "2" || q.Get("prefix") != "sig/" {
+				t.Errorf("query = %v", q)
+			}
+			w.Header().Set("Content-Type", "application/xml")
+			_, _ = w.Write([]byte(`<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>sig/a.md</Key><Size>3</Size></Contents><Contents><Key>dir/</Key><Size>0</Size></Contents></ListBucketResult>`))
+			return
+		}
+		_, _ = w.Write([]byte("签名对象 a.md"))
+	}))
+	defer srv.Close()
+
+	items, _ := saasFetchOK(t, fetchS3, map[string]string{
+		"endpoint": srv.URL, "region": "us-east-1", "bucket": "bucket",
+		"accessKey": "AKIDEXAMPLE", "secretKey": "secret", "prefix": "sig/",
+	})
+	if len(items) != 1 || items[0].Name != "sig/a.md" {
+		t.Fatalf("items = %+v", items)
+	}
+	if !strings.HasPrefix(auth, "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/") {
+		t.Fatalf("auth = %q", auth)
+	}
+	if !strings.Contains(auth, "SignedHeaders=host;x-amz-content-sha256;x-amz-date") {
+		t.Errorf("signed headers wrong: %q", auth)
+	}
+	if !strings.Contains(auth, "/us-east-1/s3/aws4_request") {
+		t.Errorf("scope wrong: %q", auth)
+	}
+	if payloadHash != hexSHA256(nil) {
+		t.Errorf("payload hash = %q", payloadHash)
+	}
+	if len(amzDate) != 16 || !strings.HasSuffix(amzDate, "Z") {
+		t.Errorf("x-amz-date = %q", amzDate)
+	}
+}
+
+// TestSigV4SigningKeyKnownVector 用 AWS 文档给出的签名密钥已知值校验 HMAC 派生链（易错点）。
+func TestSigV4SigningKeyKnownVector(t *testing.T) {
+	key := hmacSHA256([]byte("AWS4"+wjalrSecret), "20150830")
+	key = hmacSHA256(key, "us-east-1")
+	key = hmacSHA256(key, "iam")
+	key = hmacSHA256(key, "aws4_request")
+	const want = "c4afb1cc5771d871763a393e44b703571b55cc28424d1a5e86da6ed3c154a4b9"
+	if got := hex.EncodeToString(key); got != want {
+		t.Fatalf("signing key = %s, want %s", got, want)
 	}
 }

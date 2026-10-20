@@ -211,10 +211,12 @@ func fetchSyncItems(ctx context.Context, kind string, cfg map[string]string, pla
 		return fetchSharePoint(ctx, cfg, opts)
 	case "feishu":
 		return fetchFeishu(ctx, cfg, opts)
+	case "dingtalk":
+		return fetchDingtalk(ctx, cfg, opts)
 	case "s3":
 		return fetchS3(ctx, cfg, opts)
 	default:
-		return nil, nil, fmt.Errorf("数据源类型 %q 暂不支持（已支持: web, api, db, confluence, jira, gitlab, gdrive, notion, sharepoint, feishu, s3）", kind)
+		return nil, nil, fmt.Errorf("数据源类型 %q 暂不支持（已支持: web, api, db, confluence, jira, gitlab, gdrive, notion, sharepoint, feishu, dingtalk, s3）", kind)
 	}
 }
 

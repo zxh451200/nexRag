@@ -109,7 +109,7 @@
         "kind": "类型",
         "name": "名称",
         "config": "配置 (JSON)",
-        "configHint": "值为密钥，保存后按密文存储，回显统一打码为 ********",
+        "configHint": "值为密钥，保存后按密文存储，回显统一打码为 ********；各类型的配置键见模块说明（如 s3：endpoint/region/bucket/accessKey/secretKey；dingtalk：appKey/appSecret/workspaceId）",
         "unsupportedHint": "该类型的拉取尚未实现，配置后无法同步，请改用 web / api / db 或其它已支持类型。",
         "lastSyncAt": "最近同步"
       },

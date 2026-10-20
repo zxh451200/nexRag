@@ -1,0 +1,81 @@
+# smoke-all.ps1 —— 一键全绿冒烟：构建并拉起 nexadmin-server + mockmodel，依次跑
+#   e2e-smoke.ps1（端到端能力）、contract-with-models.ps1 -Full（对外 API 契约 20/0 + 语音 6/0）、
+#   check-pages.ps1（前端逐页就绪度静态审计），跑完自动停进程并汇总。
+#
+# 前置：本机 MySQL（config/config.yaml 已指向）、go、pwsh7、node。无需 Docker / 无需外部大模型。
+# 用法：pwsh -File internal/deploy/rag/tools/smoke-all.ps1 [-ServerPort 18080] [-MockPort 19090] [-NoBuild]
+param(
+  [int]$ServerPort = 18080,
+  [int]$MockPort   = 19090,
+  [switch]$NoBuild
+)
+$ErrorActionPreference = "Stop"
+$root = (Resolve-Path (Join-Path $PSScriptRoot "..\..\..\..")).Path
+$ServerExe = Join-Path $env:TEMP "nexadmin-server.exe"
+$MockExe   = Join-Path $env:TEMP "mockmodel.exe"
+$Base = "http://127.0.0.1:$ServerPort"
+$Mock = "http://127.0.0.1:$MockPort"
+$script:results = @()
+
+function Wait-Http($url, $seconds) {
+  $deadline = (Get-Date).AddSeconds($seconds)
+  while ((Get-Date) -lt $deadline) {
+    try { $r = Invoke-WebRequest -Uri $url -SkipHttpErrorCheck -TimeoutSec 3; if ($r) { return $true } } catch {}
+    Start-Sleep -Milliseconds 700
+  }
+  return $false
+}
+function Stop-Named($name) {
+  Get-Process -Name $name -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+}
+
+Write-Host "=== 0. 构建 ===" -ForegroundColor Cyan
+if (-not $NoBuild) {
+  Push-Location $root
+  try {
+    go build -o $ServerExe ./cmd/server;   if ($LASTEXITCODE -ne 0) { throw "构建 server 失败" }
+    go build -o $MockExe   ./internal/deploy/rag/tools/mockmodel; if ($LASTEXITCODE -ne 0) { throw "构建 mockmodel 失败" }
+  } finally { Pop-Location }
+}
+Write-Host ("  server: " + $ServerExe)
+Write-Host ("  mockmodel: " + $MockExe)
+
+Stop-Named "nexadmin-server"; Stop-Named "mockmodel"; Start-Sleep -Seconds 1
+try {
+  Write-Host "`n=== 1. 启动 mockmodel ($Mock) ===" -ForegroundColor Cyan
+  Start-Process -FilePath $MockExe -WindowStyle Hidden -ArgumentList '-addr',("127.0.0.1:" + $MockPort),'-dim','64' -RedirectStandardOutput (Join-Path $env:TEMP "smoke-mock.out.log") -RedirectStandardError (Join-Path $env:TEMP "smoke-mock.err.log")
+  if (-not (Wait-Http "$Mock/health" 15)) { throw "mockmodel 未就绪" }
+  Write-Host "  mockmodel up"
+
+  Write-Host "`n=== 2. 启动 nexadmin-server ($Base) ===" -ForegroundColor Cyan
+  $env:NEXADMIN_SERVER_PORT = "$ServerPort"
+  Start-Process -FilePath $ServerExe -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput (Join-Path $env:TEMP "smoke-server.out.log") -RedirectStandardError (Join-Path $env:TEMP "smoke-server.err.log")
+  if (-not (Wait-Http "$Base/api/v1/health" 40)) { throw "nexadmin-server 未就绪" }
+  Write-Host "  server up"
+
+  Write-Host "`n=== 3. e2e-smoke.ps1 ===" -ForegroundColor Cyan
+  & pwsh -File (Join-Path $PSScriptRoot "e2e-smoke.ps1") -BaseUrl $Base
+  $script:results += [pscustomobject]@{ Name = "e2e-smoke"; Exit = $LASTEXITCODE }
+
+  Write-Host "`n=== 4. contract-with-models.ps1 -Full ===" -ForegroundColor Cyan
+  & pwsh -File (Join-Path $PSScriptRoot "contract-with-models.ps1") -BaseUrl $Base -MockUrl $Mock -Full
+  $script:results += [pscustomobject]@{ Name = "contract(with-models+voice+smoke)"; Exit = $LASTEXITCODE }
+
+  Write-Host "`n=== 5. check-pages.ps1（静态审计）===" -ForegroundColor Cyan
+  & pwsh -File (Join-Path $PSScriptRoot "check-pages.ps1")
+  $script:results += [pscustomobject]@{ Name = "check-pages"; Exit = $LASTEXITCODE }
+}
+finally {
+  Stop-Named "nexadmin-server"; Stop-Named "mockmodel"
+  Write-Host "`n  [cleanup] 已停止 nexadmin-server / mockmodel"
+}
+
+Write-Host "`n================ 汇总 ================" -ForegroundColor Cyan
+$script:results | ForEach-Object {
+  $tag = if ($_.Exit -eq 0) { "[PASS]" } else { "[FAIL]" }
+  $color = if ($_.Exit -eq 0) { "Green" } else { "Red" }
+  Write-Host ("  " + $tag + " " + $_.Name + " (exit=" + $_.Exit + ")") -ForegroundColor $color
+}
+$failed = @($script:results | Where-Object { $_.Exit -ne 0 }).Count
+Write-Host ("== smoke-all: " + $script:results.Count + " 组，失败 " + $failed + " ==")
+if ($failed -gt 0) { exit 1 }

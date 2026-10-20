@@ -33,6 +33,7 @@ func main() {
 	mux.HandleFunc("/v1/chat/completions", handleChat)
 	mux.HandleFunc("/v1/audio/transcriptions", handleTranscriptions)
 	mux.HandleFunc("/v1/audio/speech", handleSpeech)
+	mux.HandleFunc("/mock/", handleSaaS)
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
@@ -284,4 +285,72 @@ func handleSpeech(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "audio/mpeg")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(payload)
+}
+
+// handleSaaS 是数据源同步（confluence / jira / gitlab / gdrive / notion / sharepoint / feishu / s3）的假上游，
+// 仅用于契约自证：让 contract-sync.ps1 能用真实 HTTP 跑通「拉取 -> 变更检测 -> 摄入知识库」。
+// 统一挂在 /mock/ 前缀下，各 kind 的 baseUrl 指向 http://<addr>/mock/<kind>。
+func handleSaaS(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Path
+	switch {
+	case strings.HasSuffix(p, "/rest/api/content"): // confluence
+		writeJSON(w, http.StatusOK, map[string]any{
+			"results": []any{
+				map[string]any{"title": "mock-confluence-安装指南", "body": map[string]any{"storage": map[string]any{"value": "<p>第一步：安装</p>"}}},
+				map[string]any{"title": "mock-confluence-升级指南", "body": map[string]any{"storage": map[string]any{"value": "<p>第二步：升级</p>"}}},
+			},
+			"_links": map[string]any{},
+		})
+	case strings.HasSuffix(p, "/rest/api/2/search"): // jira
+		writeJSON(w, http.StatusOK, map[string]any{
+			"total": 2,
+			"issues": []any{
+				map[string]any{"key": "MOCK-1", "fields": map[string]any{"summary": "mock-jira-登录失败", "description": "复现：输入错误密码"}},
+				map[string]any{"key": "MOCK-2", "fields": map[string]any{"summary": "mock-jira-导出慢", "description": "10 万行耗时 30 秒"}},
+			},
+		})
+	case strings.HasSuffix(p, "/repository/tree"): // gitlab
+		writeJSON(w, http.StatusOK, []any{
+			map[string]any{"type": "blob", "path": "docs/mock-gitlab-guide.md"},
+			map[string]any{"type": "blob", "path": "main.go"},
+		})
+	case strings.Contains(p, "/repository/files/"): // gitlab raw
+		_, _ = w.Write([]byte("# mock-gitlab 正文\n仓库文档内容"))
+	case strings.HasSuffix(p, "/drive/v3/files"): // gdrive list
+		writeJSON(w, http.StatusOK, map[string]any{"files": []any{
+			map[string]any{"id": "f1", "name": "mock-gdrive-设计说明", "mimeType": "application/vnd.google-apps.document"},
+		}})
+	case strings.Contains(p, "/drive/v3/files/") && strings.HasSuffix(p, "/export"): // gdrive export
+		_, _ = w.Write([]byte("mock-gdrive 导出正文"))
+	case strings.HasSuffix(p, "/v1/search"): // notion search
+		writeJSON(w, http.StatusOK, map[string]any{
+			"has_more": false,
+			"results": []any{map[string]any{
+				"id":         "p1",
+				"properties": map[string]any{"名称": map[string]any{"title": []any{map[string]any{"plain_text": "mock-notion-路线图"}}}},
+			}},
+		})
+	case strings.Contains(p, "/v1/blocks/p1/children"): // notion blocks
+		writeJSON(w, http.StatusOK, map[string]any{"results": []any{
+			map[string]any{"type": "paragraph", "paragraph": map[string]any{"rich_text": []any{map[string]any{"plain_text": "mock-notion 第一段"}}}},
+		}})
+	case strings.HasSuffix(p, "/drive/root/children"): // sharepoint children
+		writeJSON(w, http.StatusOK, map[string]any{"value": []any{
+			map[string]any{"id": "i1", "name": "mock-sharepoint-readme.md", "file": map[string]any{"mimeType": "text/markdown"}},
+		}})
+	case strings.Contains(p, "/drive/items/") && strings.HasSuffix(p, "/content"): // sharepoint content
+		_, _ = w.Write([]byte("mock-sharepoint 正文"))
+	case strings.HasSuffix(p, "/auth/v3/tenant_access_token/internal"): // feishu token
+		writeJSON(w, http.StatusOK, map[string]any{"code": 0, "tenant_access_token": "mock-tenant-token"})
+	case strings.HasSuffix(p, "/raw_content"): // feishu 正文
+		writeJSON(w, http.StatusOK, map[string]any{"code": 0, "data": map[string]any{"content": "mock-feishu 正文"}})
+	case strings.Contains(p, "/docx/v1/documents/"): // feishu 元信息
+		writeJSON(w, http.StatusOK, map[string]any{"code": 0, "data": map[string]any{"document": map[string]any{"title": "mock-feishu-入职指引"}}})
+	case strings.HasSuffix(p, "/mock/s3/list"): // s3 列对象
+		_, _ = w.Write([]byte("<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>docs/mock-s3-handbook.md</Key><Size>12</Size></Contents></ListBucketResult>"))
+	case strings.Contains(p, "/mock/s3/objects/"): // s3 取对象
+		_, _ = w.Write([]byte("mock-s3 对象正文: " + strings.TrimPrefix(p, "/mock/s3/objects/")))
+	default:
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "mock path not found: " + p})
+	}
 }

@@ -74,6 +74,10 @@ try {
   & pwsh -File (Join-Path $PSScriptRoot "contract-trigger.ps1") -BaseUrl $Base
   $script:results += [pscustomobject]@{ Name = "contract-trigger"; Exit = $LASTEXITCODE }
 
+  Write-Host "`n=== 4e. contract-sync.ps1 ===" -ForegroundColor Cyan
+  & pwsh -File (Join-Path $PSScriptRoot "contract-sync.ps1") -BaseUrl $Base -MockUrl $Mock
+  $script:results += [pscustomobject]@{ Name = "contract-sync"; Exit = $LASTEXITCODE }
+
   Write-Host "`n=== 5. check-pages.ps1（静态审计）===" -ForegroundColor Cyan
   & pwsh -File (Join-Path $PSScriptRoot "check-pages.ps1")
   $script:results += [pscustomobject]@{ Name = "check-pages"; Exit = $LASTEXITCODE }

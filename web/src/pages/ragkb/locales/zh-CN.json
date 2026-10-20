@@ -1,0 +1,113 @@
+{
+  "ragkb": {
+    "menu": "知识库",
+    "description": "管理知识库：每个知识库在引擎侧对应一个数据集",
+    "searchPlaceholder": "搜索知识库名称",
+    "empty": "暂无知识库",
+    "tabs": {
+      "kb": "知识库",
+      "members": "成员",
+      "approvals": "审批",
+      "shares": "共享"
+    },
+    "action": {
+      "add": "新建知识库",
+      "edit": "编辑知识库",
+      "sync": "同步到引擎",
+      "syncSuccess": "已同步到引擎",
+      "syncFailed": "同步失败，请检查引擎配置"
+    },
+    "status": {
+      "pending": "待就绪",
+      "ready": "已就绪",
+      "error": "同步失败"
+    },
+    "field": {
+      "name": "名称",
+      "description": "描述",
+      "engineDatasetId": "引擎数据集",
+      "embeddingModel": "Embedding 模型",
+      "chunkMethod": "分块方式",
+      "chunkTokenNum": "分块大小（token）",
+      "similarity": "相似度阈值",
+      "vectorWeight": "向量权重",
+      "docCount": "文档数",
+      "status": "状态",
+      "subjectType": "主体类型",
+      "subjectId": "主体 ID",
+      "role": "角色",
+      "kb": "知识库",
+      "docId": "文档 ID",
+      "action": "动作",
+      "reason": "申请理由",
+      "note": "驳回说明",
+      "createdAt": "创建时间"
+    },
+    "member": {
+      "add": "新增成员",
+      "edit": "编辑成员",
+      "empty": "暂无成员",
+      "selectKb": "选择知识库",
+      "selectKbHint": "请先选择知识库",
+      "subject": {
+        "user": "用户",
+        "role": "角色",
+        "dept": "部门"
+      },
+      "role": {
+        "owner": "所有者",
+        "editor": "编辑者",
+        "viewer": "只读"
+      }
+    },
+    "approval": {
+      "submit": "提交审批",
+      "approve": "通过",
+      "reject": "驳回",
+      "empty": "暂无审批",
+      "all": "全部状态",
+      "approveConfirm": "确认通过该审批？",
+      "docIdHint": "可留空",
+      "action": {
+        "publish": "发布",
+        "offline": "下线",
+        "delete": "删除"
+      },
+      "status": {
+        "pending": "待审批",
+        "approved": "已通过",
+        "rejected": "已驳回"
+      }
+    },
+    "validation": {
+      "nameRequired": "名称不能为空",
+      "subjectTypeRequired": "请选择主体类型",
+      "subjectIdRequired": "主体 ID 不能为空",
+      "roleRequired": "请选择角色",
+      "kbRequired": "请选择知识库",
+      "actionRequired": "请选择动作",
+      "noteRequired": "驳回说明不能为空",
+      "targetTenantIdRequired": "目标租户 ID 不能为空"
+    },
+    "share": {
+      "add": "新增共享",
+      "empty": "暂无共享记录",
+      "selectKb": "选择知识库",
+      "selectKbHint": "请先选择知识库",
+      "targetTenantId": "目标租户 ID",
+      "permission": "权限",
+      "enabled": "状态",
+      "enabledYes": "已启用",
+      "enabledNo": "已停用",
+      "remark": "备注",
+      "revoke": "撤销共享",
+      "revokeConfirm": "确认撤销该共享？",
+      "received": "共享给我的库",
+      "receivedEmpty": "暂无共享给我的知识库",
+      "ownerTenant": "所属租户",
+      "permissionValue": {
+        "read": "只读"
+      }
+    }
+  }
+}

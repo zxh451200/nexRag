@@ -1,0 +1,47 @@
+{
+  "ragapi": {
+    "menu": "External API",
+    "description": "OpenAI-compatible endpoints: API keys, quotas and usage",
+    "searchPlaceholder": "Search key name",
+    "emptyKeys": "No API keys",
+    "emptyQuotas": "No quotas",
+    "emptyUsage": "No usage data",
+    "copy": "Copy",
+    "copied": "Copied to clipboard",
+    "docsHint": "OpenAI-compatible examples below. Authenticate with Authorization: Bearer <API Key>.",
+    "tabs": { "keys": "API Keys", "quotas": "Quotas", "usage": "Usage", "docs": "API Docs" },
+    "scope": { "key": "By key", "user": "By user", "tenant": "By tenant" },
+    "field": {
+      "name": "Name",
+      "keyPrefix": "Key prefix",
+      "scopes": "Scopes",
+      "kbIds": "Knowledge base IDs (comma separated)",
+      "model": "Model",
+      "quotaDaily": "Daily quota (tokens, 0 = unlimited)",
+      "expireAt": "Expires at",
+      "enabled": "Enabled",
+      "scope": "Scope",
+      "refId": "Reference ID",
+      "dailyTokens": "Daily tokens",
+      "dailyRequests": "Daily requests"
+    },
+    "key": {
+      "action": { "add": "New API key", "edit": "Edit API key" },
+      "createdTitle": "API key created",
+      "createdHint": "Copy and store it now — the plaintext is shown only once."
+    },
+    "quota": { "action": { "add": "New quota", "edit": "Edit quota" } },
+    "usage": {
+      "requests": "Requests",
+      "promptTokens": "Prompt tokens",
+      "completionTokens": "Completion tokens",
+      "totalTokens": "Total tokens",
+      "start": "Start date",
+      "end": "End date",
+      "day": "Date",
+      "source": "Source",
+      "model": "Model"
+    },
+    "validation": { "nameRequired": "Name is required" }
+  }
+}

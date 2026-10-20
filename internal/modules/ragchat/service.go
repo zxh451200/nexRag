@@ -1,0 +1,368 @@
+package ragchat
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+
+	"nextrag--git/core/response"
+	"nextrag--git/internal/ragllm"
+	"nextrag--git/pkg/idgen"
+)
+
+const (
+	// historyLimit 是多轮对话取该会话最近多少条消息作为上下文。
+	historyLimit = 10
+	// detailMsgLimit 是会话详情返回的最近消息条数。
+	detailMsgLimit = 20
+)
+
+// Service 是 ragchat 的业务层：只经 gorm 参数化查询，租户隔离由 TenantModel 自动追加。
+type Service struct {
+	db     *gorm.DB
+	notify func(ctx context.Context, appID idgen.ID, question string) // 可选：转人工后尽力推送（由 Register 注入）
+}
+
+// NewService 创建服务。
+func NewService(db *gorm.DB) *Service { return &Service{db: db} }
+
+func badReq(msg string) error { return response.BadRequest("error.bad_request").WithMsg(msg) }
+
+func ids64(ids []idgen.ID) []int64 {
+	out := make([]int64, len(ids))
+	for i, v := range ids {
+		out[i] = int64(v)
+	}
+	return out
+}
+
+// ---------- 会话 ----------
+
+func toConversationView(m *Conversation) ConversationView {
+	return ConversationView{
+		ID: m.ID, Title: m.Title, KBIDs: decodeIDs(m.KBIDs), AppID: m.AppID, UserID: m.UserID,
+		MessageCount: m.MessageCount, Status: m.Status, LastMessageAt: m.LastMessageAt,
+		CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
+	}
+}
+
+// ListConversations 分页返回当前操作者的会话，最近活动的在前。
+func (s *Service) ListConversations(ctx context.Context, userID idgen.ID, q ConversationQuery) ([]ConversationView, int64, error) {
+	base := s.db.WithContext(ctx).Model(&Conversation{}).Where("user_id = ?", int64(userID))
+	if kw := strings.TrimSpace(q.Keyword); kw != "" {
+		base = base.Where("title LIKE ?", likeArg(kw))
+	}
+	base = base.Session(&gorm.Session{})
+	var total int64
+	if err := base.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var rows []Conversation
+	if err := base.Order("id DESC").Offset((q.Page - 1) * q.PageSize).Limit(q.PageSize).Find(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	out := make([]ConversationView, len(rows))
+	for i := range rows {
+		out[i] = toConversationView(&rows[i])
+	}
+	return out, total, nil
+}
+
+// CreateConversation 新建一个空会话。
+func (s *Service) CreateConversation(ctx context.Context, userID idgen.ID, f ConversationForm) (*ConversationView, error) {
+	m := Conversation{
+		Title:  strings.TrimSpace(f.Title),
+		KBIDs:  encodeIDs(f.KBIDs),
+		UserID: userID,
+		Status: StatusActive,
+	}
+	if err := s.db.WithContext(ctx).Create(&m).Error; err != nil {
+		return nil, err
+	}
+	v := toConversationView(&m)
+	return &v, nil
+}
+
+func (s *Service) getConversation(ctx context.Context, id idgen.ID) (*Conversation, error) {
+	var m Conversation
+	err := s.db.WithContext(ctx).First(&m, "id = ?", int64(id)).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, response.NotFound("error.not_found")
+	}
+	return &m, err
+}
+
+// GetConversation 返回会话详情与最近若干条消息（时间正序）。
+func (s *Service) GetConversation(ctx context.Context, id idgen.ID) (*ConversationDetail, error) {
+	m, err := s.getConversation(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.recentMessages(ctx, id, detailMsgLimit)
+	if err != nil {
+		return nil, err
+	}
+	msgs := make([]MessageView, len(rows))
+	for i := range rows {
+		msgs[i] = toMessageView(&rows[i])
+	}
+	return &ConversationDetail{Conversation: toConversationView(m), Messages: msgs}, nil
+}
+
+// DeleteConversation 删除会话及其消息。
+func (s *Service) DeleteConversation(ctx context.Context, id idgen.ID) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("conversation_id = ?", int64(id)).Delete(&Message{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("id = ?", int64(id)).Delete(&Conversation{}).Error
+	})
+}
+
+// EnsureConversation 按需返回会话：ID 命中则复用，否则（含不存在）自动建一个新会话。
+func (s *Service) EnsureConversation(ctx context.Context, rawID string, userID idgen.ID, question string, kbIDs []string) (*Conversation, error) {
+	if raw := strings.TrimSpace(rawID); raw != "" {
+		if id, err := idgen.Parse(raw); err == nil && id != 0 {
+			var m Conversation
+			err := s.db.WithContext(ctx).First(&m, "id = ?", int64(id)).Error
+			if err == nil {
+				return &m, nil
+			}
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, err
+			}
+		}
+	}
+	title := clipRunes(strings.TrimSpace(question), 40)
+	if title == "" {
+		title = "New chat"
+	}
+	m := Conversation{Title: title, KBIDs: encodeIDs(kbIDs), UserID: userID, Status: StatusActive}
+	if err := s.db.WithContext(ctx).Create(&m).Error; err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
+// ---------- 消息 ----------
+
+func toMessageView(m *Message) MessageView {
+	return MessageView{
+		ID: m.ID, ConversationID: m.ConversationID, Role: m.Role, Content: m.Content,
+		Citations: rawJSON(m.Citations), Tokens: m.Tokens, LatencyMs: m.LatencyMs,
+		Feedback: m.Feedback, FeedbackComment: m.FeedbackComment, GuardHit: m.GuardHit, CreatedAt: m.CreatedAt,
+	}
+}
+
+// recentMessages 取会话最近 limit 条消息，反转为时间正序。
+func (s *Service) recentMessages(ctx context.Context, conversationID idgen.ID, limit int) ([]Message, error) {
+	var rows []Message
+	if err := s.db.WithContext(ctx).Where("conversation_id = ?", int64(conversationID)).
+		Order("id DESC").Limit(limit).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for i, j := 0, len(rows)-1; i < j; i, j = i+1, j-1 {
+		rows[i], rows[j] = rows[j], rows[i]
+	}
+	return rows, nil
+}
+
+// history 取会话最近 limit 条消息转成多轮上下文（时间正序）。
+func (s *Service) history(ctx context.Context, conversationID idgen.ID, limit int) ([]ragllm.Message, error) {
+	rows, err := s.recentMessages(ctx, conversationID, limit)
+	if err != nil {
+		return nil, err
+	}
+	msgs := make([]ragllm.Message, 0, len(rows))
+	for i := range rows {
+		role := rows[i].Role
+		if role != RoleUser && role != RoleAssistant {
+			continue
+		}
+		msgs = append(msgs, ragllm.Message{Role: role, Content: rows[i].Content})
+	}
+	return msgs, nil
+}
+
+// appendMessage 写一条消息，并同步会话的 message_count / last_message_at。
+func (s *Service) appendMessage(ctx context.Context, convID idgen.ID, role, content, citations, guardHit string, tokens, latency int) (*Message, error) {
+	m := Message{ConversationID: convID, Role: role, Content: content, Citations: citations, GuardHit: guardHit, Tokens: tokens, LatencyMs: latency}
+	now := time.Now()
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&m).Error; err != nil {
+			return err
+		}
+		return tx.Model(&Conversation{}).Where("id = ?", int64(convID)).
+			Updates(map[string]any{
+				"message_count":   gorm.Expr("message_count + 1"),
+				"last_message_at": now,
+				"updated_at":      now,
+			}).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
+// SaveFeedback 更新某条消息的赞 / 踩。
+func (s *Service) SaveFeedback(ctx context.Context, msgID idgen.ID, f FeedbackForm) error {
+	res := s.db.WithContext(ctx).Model(&Message{}).Where("id = ?", int64(msgID)).UpdateColumns(map[string]any{"feedback": f.Rating, "feedback_comment": f.Comment})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return response.NotFound("error.not_found")
+	}
+	return nil
+}
+
+// ---------- 工单 ----------
+
+func toTicketView(m *Ticket) TicketView {
+	return TicketView{
+		ID: m.ID, ConversationID: m.ConversationID, Question: m.Question, Status: m.Status,
+		AssigneeID: m.AssigneeID, Channel: m.Channel, Note: m.Note, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
+	}
+}
+
+// CreateTicket 为会话创建一个转人工工单。
+func (s *Service) CreateTicket(ctx context.Context, convID idgen.ID, f TicketForm) (*TicketView, error) {
+	conv, err := s.getConversation(ctx, convID)
+	if err != nil {
+		return nil, err
+	}
+	q := strings.TrimSpace(f.Question)
+	if q == "" {
+		q = conv.Title
+	}
+	t := Ticket{ConversationID: convID, Question: q, Status: TicketOpen, Channel: "web", Note: strings.TrimSpace(f.Note)}
+	if err := s.db.WithContext(ctx).Create(&t).Error; err != nil {
+		return nil, err
+	}
+	if s.notify != nil {
+		s.notify(ctx, conv.AppID, q)
+	}
+	v := toTicketView(&t)
+	return &v, nil
+}
+
+// ListTickets 分页返回工单，新的在前。
+func (s *Service) ListTickets(ctx context.Context, q TicketQuery) ([]TicketView, int64, error) {
+	base := s.db.WithContext(ctx).Model(&Ticket{})
+	if st := strings.TrimSpace(q.Status); st != "" {
+		base = base.Where("status = ?", st)
+	}
+	if kw := strings.TrimSpace(q.Keyword); kw != "" {
+		base = base.Where("question LIKE ?", likeArg(kw))
+	}
+	base = base.Session(&gorm.Session{})
+	var total int64
+	if err := base.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var rows []Ticket
+	if err := base.Order("id DESC").Offset((q.Page - 1) * q.PageSize).Limit(q.PageSize).Find(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	out := make([]TicketView, len(rows))
+	for i := range rows {
+		out[i] = toTicketView(&rows[i])
+	}
+	return out, total, nil
+}
+
+// UpdateTicket 更新工单状态 / 指派人。
+func (s *Service) UpdateTicket(ctx context.Context, id idgen.ID, f TicketUpdateForm) (*TicketView, error) {
+	var t Ticket
+	if err := s.db.WithContext(ctx).First(&t, "id = ?", int64(id)).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, response.NotFound("error.not_found")
+		}
+		return nil, err
+	}
+	if st := strings.TrimSpace(f.Status); st != "" {
+		t.Status = st
+	}
+	if a := strings.TrimSpace(f.AssigneeID); a != "" {
+		aid, err := idgen.Parse(a)
+		if err != nil {
+			return nil, badReq("invalid assigneeId")
+		}
+		t.AssigneeID = aid
+	}
+	if err := s.db.WithContext(ctx).Save(&t).Error; err != nil {
+		return nil, err
+	}
+	v := toTicketView(&t)
+	return &v, nil
+}
+
+// ---------- 提示词模板 ----------
+
+func toPromptView(m *PromptTemplate) PromptView {
+	return PromptView{
+		ID: m.ID, Name: m.Name, Scene: m.Scene, SystemPrompt: m.SystemPrompt,
+		Enabled: m.Enabled, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
+	}
+}
+
+// ListPrompts 返回全部提示词模板，新的在前。
+func (s *Service) ListPrompts(ctx context.Context) ([]PromptView, error) {
+	var rows []PromptTemplate
+	if err := s.db.WithContext(ctx).Order("id DESC").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]PromptView, len(rows))
+	for i := range rows {
+		out[i] = toPromptView(&rows[i])
+	}
+	return out, nil
+}
+
+// SavePrompt 新增（id=0）或修改提示词模板。
+func (s *Service) SavePrompt(ctx context.Context, id idgen.ID, f PromptForm) (*PromptView, error) {
+	var m PromptTemplate
+	if id != 0 {
+		if err := s.db.WithContext(ctx).First(&m, "id = ?", int64(id)).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, response.NotFound("error.not_found")
+			}
+			return nil, err
+		}
+	}
+	m.Name = strings.TrimSpace(f.Name)
+	m.Scene = strings.TrimSpace(f.Scene)
+	m.SystemPrompt = f.SystemPrompt
+	m.Enabled = f.Enabled
+	db := s.db.WithContext(ctx)
+	if id == 0 {
+		if err := db.Create(&m).Error; err != nil {
+			return nil, err
+		}
+	} else if err := db.Save(&m).Error; err != nil {
+		return nil, err
+	}
+	v := toPromptView(&m)
+	return &v, nil
+}
+
+// DeletePrompts 按 ID 删除提示词模板（不存在的 ID 忽略）。
+func (s *Service) DeletePrompts(ctx context.Context, ids []idgen.ID) error {
+	return s.db.WithContext(ctx).Where("id IN ?", ids64(ids)).Delete(&PromptTemplate{}).Error
+}
+
+// resolveSystemPrompt 解析本次问答的系统提示：请求内联优先，否则取一个启用的模板，再没有则返回空串（由流水线用内置默认）。
+func (s *Service) resolveSystemPrompt(ctx context.Context, inline string) string {
+	if v := strings.TrimSpace(inline); v != "" {
+		return v
+	}
+	var m PromptTemplate
+	if err := s.db.WithContext(ctx).Where("enabled = ?", true).Order("id ASC").First(&m).Error; err != nil {
+		return ""
+	}
+	return m.SystemPrompt
+}

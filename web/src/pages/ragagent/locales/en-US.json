@@ -1,0 +1,60 @@
+{
+  "ragagent": {
+    "menu": "Agents & Tools",
+    "description": "Manage agents and tools (HTTP / MCP) with test runs",
+    "tabs": { "agents": "Agents", "tools": "Tools", "market": "Tool market" },
+    "kind": { "chat": "Chat", "tool": "Tool" },
+    "toolType": { "http": "HTTP", "mcp": "MCP" },
+    "field": {
+      "name": "Name",
+      "description": "Description",
+      "kind": "Type",
+      "model": "Model",
+      "kbIds": "Knowledge base IDs (comma separated)",
+      "systemPrompt": "System prompt",
+      "tools": "Tool IDs (comma separated)",
+      "config": "Config (JSON)",
+      "enabled": "Enabled"
+    },
+    "agent": {
+      "field": { "name": "Name", "kind": "Type", "model": "Model", "enabled": "Enabled" },
+      "searchPlaceholder": "Search agent name",
+      "empty": "No agents",
+      "action": { "add": "New agent", "edit": "Edit agent", "run": "Test run" },
+      "runTitle": "Run result",
+      "answer": "Final answer",
+      "calls": "Tool calls",
+      "steps": "Steps",
+      "degraded": "Degraded",
+      "llmUsed": "LLM tool calling"
+    },
+    "tool": {
+      "field": { "name": "Name", "type": "Type", "description": "Description", "enabled": "Enabled" },
+      "searchPlaceholder": "Search tool name",
+      "empty": "No tools",
+      "action": { "add": "New tool", "edit": "Edit tool", "test": "Test tool" },
+      "testTitle": "Tool test result"
+    },
+    "market": {
+      "hint": "Install built-in tool templates into the current tenant with one click; installed ones are marked installed, and re-installing only refreshes description and config.",
+      "empty": "No built-in templates",
+      "installed": "Installed",
+      "notInstalled": "Not installed",
+      "needAuth": "Auth required",
+      "installSuccess": "Installed",
+      "field": { "name": "Template", "category": "Category", "type": "Type", "description": "Description", "auth": "Auth", "status": "Status" },
+      "action": { "install": "Install" },
+      "category": {
+        "http": "HTTP",
+        "crawler": "Crawler",
+        "search": "Enterprise search",
+        "internal": "Internal API",
+        "mcp": "MCP",
+        "knowledge": "Knowledge",
+        "office": "Office",
+        "notify": "Notification"
+      }
+    },
+    "validation": { "nameRequired": "Name is required", "configJson": "Config must be valid JSON" }
+  }
+}

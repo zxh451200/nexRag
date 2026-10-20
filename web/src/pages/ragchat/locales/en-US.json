@@ -1,0 +1,42 @@
+{
+  "ragchat": {
+    "menu": "Smart Q&A",
+    "description": "In-app knowledge Q&A, prompt templates and hand-off tickets",
+    "empty": "No data yet",
+    "newChat": "New chat",
+    "history": "History",
+    "noConversation": "Pick or create a conversation to start asking",
+    "inputPlaceholder": "Type a question. Enter to send, Shift+Enter for newline",
+    "send": "Send",
+    "stop": "Stop",
+    "kbRequired": "Select at least one knowledge base",
+    "knowledgeBases": "Knowledge bases",
+    "promptTemplate": "Prompt template",
+    "defaultPrompt": "Default prompt",
+    "citations": "Citations",
+    "feedbackUp": "Helpful",
+    "feedbackDown": "Not helpful",
+    "handoff": "Hand off",
+    "handoffTitle": "Handoff ticket",
+    "handoffNote": "Note",
+    "handoffDone": "Ticket created",
+    "guardHit": "Guard hit",
+    "deleteConfirm": "Delete this conversation?",
+    "tabs": { "chat": "Chat", "prompts": "Prompts", "tickets": "Tickets" },
+    "action": { "add": "Add", "edit": "Edit" },
+    "field": {
+      "name": "Name",
+      "scene": "Scene",
+      "systemPrompt": "System prompt",
+      "enabled": "Enabled",
+      "question": "Question",
+      "status": "Status",
+      "assigneeId": "Assignee",
+      "channel": "Channel",
+      "messageCount": "Messages",
+      "createdAt": "Created at"
+    },
+    "ticket": { "open": "Open", "processing": "Processing", "closed": "Closed" },
+    "validation": { "nameRequired": "Name is required" }
+  }
+}

@@ -1,0 +1,112 @@
+{
+  "ragorch": {
+    "menu": "编排工作流",
+    "description": "用画布编排通用 DAG 工作流：拖拽节点、连线、校验并同步运行",
+    "searchPlaceholder": "搜索工作流名称",
+    "empty": "暂无工作流",
+    "action": {
+      "add": "新建工作流",
+      "edit": "编辑信息",
+      "openEditor": "打开画布"
+    },
+    "status": {
+      "draft": "草稿",
+      "published": "已发布"
+    },
+    "runStatus": {
+      "pending": "排队中",
+      "running": "运行中",
+      "success": "成功",
+      "failed": "失败",
+      "skipped": "已跳过"
+    },
+    "onError": {
+      "fail": "失败即中止",
+      "continue": "失败继续"
+    },
+    "node": {
+      "start": "开始",
+      "end": "结束",
+      "llm": "大模型",
+      "retrieval": "知识检索",
+      "rerank": "重排",
+      "classifier": "问题分类",
+      "condition": "条件分支",
+      "template": "模板",
+      "http": "HTTP 请求",
+      "aggregator": "变量聚合",
+      "answer": "回答"
+    },
+    "field": {
+      "name": "名称",
+      "description": "描述",
+      "status": "状态",
+      "enabled": "启用",
+      "version": "版本",
+      "prompt": "提示词",
+      "system": "系统提示",
+      "model": "模型",
+      "temperature": "温度",
+      "maxTokens": "最大 token",
+      "query": "查询",
+      "kbIds": "知识库 ID（逗号分隔）",
+      "topK": "TopK",
+      "similarity": "相似度阈值",
+      "rerank": "启用重排",
+      "source": "来源节点",
+      "topN": "TopN",
+      "input": "输入",
+      "classes": "类别（逗号分隔）",
+      "left": "左值",
+      "op": "运算符",
+      "right": "右值",
+      "template": "模板",
+      "url": "URL",
+      "method": "方法",
+      "headers": "请求头（JSON）",
+      "body": "请求体",
+      "output": "输出模板",
+      "timeoutMs": "超时（毫秒）",
+      "retries": "重试次数",
+      "onError": "出错策略",
+      "question": "问题",
+      "elapsed": "耗时"
+    },
+    "editor": {
+      "back": "返回列表",
+      "history": "运行历史",
+      "validate": "校验",
+      "validateOk": "校验通过（{{count}} 个节点）",
+      "run": "运行",
+      "runOk": "运行成功",
+      "runFailed": "运行失败",
+      "runTitle": "运行工作流",
+      "questionPlaceholder": "输入运行的问题",
+      "palette": "节点面板（点击或拖拽添加）",
+      "properties": "节点属性",
+      "selectNode": "在画布中选中一个节点以编辑属性",
+      "advanced": "高级（超时 / 重试 / 出错策略）",
+      "runResult": "运行结果",
+      "badJson": "请求头不是合法 JSON",
+      "noRuns": "暂无运行记录"
+    },
+    "version": {
+      "title": "版本管理",
+      "open": "版本",
+      "save": "保存当前为新版本",
+      "note": "版本说明",
+      "notePlaceholder": "可选：描述这次改动",
+      "empty": "暂无版本",
+      "publish": "发布",
+      "load": "载入画布",
+      "publishConfirm": "发布该版本？当前工作流图会被该版本覆盖。",
+      "number": "版本",
+      "saveOk": "已保存为版本 v{{version}}",
+      "publishOk": "已发布该版本",
+      "loaded": "已载入到画布"
+    },
+    "validation": {
+      "nameRequired": "名称不能为空"
+    }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "ragapi": {
+    "menu": "对外 API",
+    "description": "OpenAI 兼容的对外接口：API Key、配额与用量",
+    "searchPlaceholder": "搜索 Key 名称",
+    "emptyKeys": "暂无 API Key",
+    "emptyQuotas": "暂无配额",
+    "emptyUsage": "暂无用量数据",
+    "copy": "复制",
+    "copied": "已复制到剪贴板",
+    "docsHint": "以下为 OpenAI 兼容接口示例，使用 Authorization: Bearer <API Key> 鉴权。",
+    "tabs": { "keys": "API Key", "quotas": "配额", "usage": "用量", "docs": "接口文档" },
+    "scope": { "key": "按 Key", "user": "按用户", "tenant": "按租户" },
+    "field": {
+      "name": "名称",
+      "keyPrefix": "Key 前缀",
+      "scopes": "作用域",
+      "kbIds": "知识库 ID（逗号分隔）",
+      "model": "模型",
+      "quotaDaily": "每日配额（token，0 不限）",
+      "expireAt": "过期时间",
+      "enabled": "启用",
+      "scope": "维度",
+      "refId": "对象 ID",
+      "dailyTokens": "每日 token",
+      "dailyRequests": "每日请求数"
+    },
+    "key": {
+      "action": { "add": "新建 API Key", "edit": "编辑 API Key" },
+      "createdTitle": "API Key 已创建",
+      "createdHint": "请立即复制并妥善保存，明文仅显示这一次。"
+    },
+    "quota": { "action": { "add": "新建配额", "edit": "编辑配额" } },
+    "usage": {
+      "requests": "请求数",
+      "promptTokens": "输入 token",
+      "completionTokens": "输出 token",
+      "totalTokens": "总 token",
+      "start": "开始日期",
+      "end": "结束日期",
+      "day": "日期",
+      "source": "来源",
+      "model": "模型"
+    },
+    "validation": { "nameRequired": "名称不能为空" }
+  }
+}

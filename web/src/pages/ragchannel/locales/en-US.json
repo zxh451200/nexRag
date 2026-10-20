@@ -1,0 +1,76 @@
+{
+  "common": {
+    "copy": "Copy",
+    "copySuccess": "Copied"
+  },
+  "ragchannel": {
+    "menu": "IM Channels",
+    "description": "Connect WeCom / WeChat MP / DingTalk / Feishu and auto-answer via a bound app",
+    "searchPlaceholder": "Search channel name or AppID",
+    "empty": "No channels",
+    "pickChannel": "Select channel",
+    "tabs": {
+      "channels": "Channels",
+      "bindings": "Bindings",
+      "messages": "Messages"
+    },
+    "action": {
+      "add": "New channel",
+      "edit": "Edit channel"
+    },
+    "status": {
+      "on": "Enabled",
+      "off": "Disabled"
+    },
+    "provider": {
+      "wecom": "WeCom",
+      "wechat_mp": "WeChat MP",
+      "dingtalk": "DingTalk",
+      "feishu": "Feishu"
+    },
+    "field": {
+      "name": "Name",
+      "provider": "Provider",
+      "appId": "AppID",
+      "agentId": "AgentID",
+      "secret": "Secret",
+      "token": "Token",
+      "encodingAesKey": "EncodingAESKey",
+      "aesKey": "AESKey",
+      "config": "Config (JSON)",
+      "enabled": "Enabled",
+      "callbackUrl": "Callback URL"
+    },
+    "hint": {
+      "secret": "Encrypted at rest; leave blank or keep ******** to keep the current value",
+      "aesKey": "e.g. Feishu Encrypt Key (optional)",
+      "config": "A JSON object, e.g. {\"kbIds\": []}"
+    },
+    "validation": {
+      "nameRequired": "Name is required",
+      "configInvalid": "Config must be a valid JSON object",
+      "appIdRequired": "App ID is required"
+    },
+    "binding": {
+      "add": "New binding",
+      "edit": "Edit binding",
+      "appId": "App ID",
+      "appName": "App",
+      "appIdPlaceholder": "ID of biz_rag_app",
+      "appIdHint": "Use the ID of a ragapp app",
+      "empty": "No bindings"
+    },
+    "message": {
+      "direction": "Direction",
+      "externalUser": "External user",
+      "content": "Content",
+      "status": "Status",
+      "empty": "No messages",
+      "allDirections": "All directions",
+      "dir": {
+        "in": "In",
+        "out": "Out"
+      }
+    }
+  }
+}

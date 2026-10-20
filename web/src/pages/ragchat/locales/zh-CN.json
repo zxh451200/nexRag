@@ -1,0 +1,42 @@
+{
+  "ragchat": {
+    "menu": "智能问答",
+    "description": "站内知识库问答、提示词模板与转人工工单",
+    "empty": "暂无数据",
+    "newChat": "新会话",
+    "history": "历史会话",
+    "noConversation": "选择或新建一个会话开始提问",
+    "inputPlaceholder": "输入问题，回车发送，Shift+回车换行",
+    "send": "发送",
+    "stop": "停止",
+    "kbRequired": "请至少选择一个知识库",
+    "knowledgeBases": "知识库",
+    "promptTemplate": "提示词模板",
+    "defaultPrompt": "默认提示词",
+    "citations": "引用",
+    "feedbackUp": "有帮助",
+    "feedbackDown": "没帮助",
+    "handoff": "转人工",
+    "handoffTitle": "转人工工单",
+    "handoffNote": "备注",
+    "handoffDone": "工单已创建",
+    "guardHit": "命中护栏",
+    "deleteConfirm": "确认删除该会话？",
+    "tabs": { "chat": "对话", "prompts": "提示词模板", "tickets": "工单" },
+    "action": { "add": "新增", "edit": "编辑" },
+    "field": {
+      "name": "名称",
+      "scene": "场景",
+      "systemPrompt": "系统提示词",
+      "enabled": "启用",
+      "question": "问题",
+      "status": "状态",
+      "assigneeId": "处理人",
+      "channel": "渠道",
+      "messageCount": "消息数",
+      "createdAt": "创建时间"
+    },
+    "ticket": { "open": "待处理", "processing": "处理中", "closed": "已关闭" },
+    "validation": { "nameRequired": "名称不能为空" }
+  }
+}

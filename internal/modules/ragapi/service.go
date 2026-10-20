@@ -1,0 +1,297 @@
+package ragapi
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"gorm.io/gorm"
+
+	"nextrag--git/core/response"
+	"nextrag--git/core/tenant"
+	"nextrag--git/internal/ragusage"
+	"nextrag--git/pkg/idgen"
+)
+
+// 鉴权与配额的哨兵错误。
+var (
+	ErrKeyMissing    = errors.New("missing api key")
+	ErrKeyInvalid    = errors.New("invalid api key")
+	ErrKeyDisabled   = errors.New("api key disabled")
+	ErrKeyExpired    = errors.New("api key expired")
+	ErrQuotaExceeded = errors.New("daily quota exceeded")
+)
+
+// Service 是 ragapi 业务层：API Key / 配额管理、对外鉴权与用量记录。
+type Service struct{ db *gorm.DB }
+
+// NewService 创建服务。
+func NewService(db *gorm.DB) *Service { return &Service{db: db} }
+
+func (s *Service) get(ctx context.Context, id idgen.ID) (*APIKey, error) {
+	var m APIKey
+	err := s.db.WithContext(ctx).First(&m, "id = ?", int64(id)).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, response.NotFound("error.not_found")
+	}
+	return &m, err
+}
+
+func keyView(k *APIKey) KeyView {
+	return KeyView{
+		ID: k.ID, Name: k.Name, KeyPrefix: k.KeyPrefix, Scopes: k.Scopes, KBIDs: parseKBIDs(k.KBIDs),
+		Model: k.Model, Enabled: k.Enabled, QuotaDaily: k.QuotaDaily, ExpireAt: k.ExpireAt,
+		LastUsedAt: k.LastUsedAt, CreatedAt: k.CreatedAt, UpdatedAt: k.UpdatedAt,
+	}
+}
+
+// ListKeys 分页列表。
+func (s *Service) ListKeys(ctx context.Context, q KeyQuery) ([]KeyView, int64, error) {
+	base := s.db.WithContext(ctx).Model(&APIKey{})
+	if kw := strings.TrimSpace(q.Keyword); kw != "" {
+		base = base.Where("(name LIKE ? OR key_prefix LIKE ?)", likeArg(kw), likeArg(kw))
+	}
+	if q.Enabled != nil {
+		base = base.Where("enabled = ?", *q.Enabled)
+	}
+	var total int64
+	if err := base.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var rows []APIKey
+	if err := base.Order("id DESC").Offset((q.Page - 1) * q.PageSize).Limit(q.PageSize).Find(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	out := make([]KeyView, len(rows))
+	for i := range rows {
+		out[i] = keyView(&rows[i])
+	}
+	return out, total, nil
+}
+
+// GetKey 详情。
+func (s *Service) GetKey(ctx context.Context, id idgen.ID) (*KeyView, error) {
+	m, err := s.get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	v := keyView(m)
+	return &v, nil
+}
+
+// CreateKey 生成明文 key（仅本次返回），库里只存 sha256 与前缀。
+func (s *Service) CreateKey(ctx context.Context, f KeyForm) (*KeyCreated, error) {
+	plain, err := newAPIKey()
+	if err != nil {
+		return nil, err
+	}
+	exp, err := parseTime(f.ExpireAt)
+	if err != nil {
+		return nil, response.BadRequest("error.bad_request").WithMsg("invalid expireAt")
+	}
+	m := APIKey{
+		Name: strings.TrimSpace(f.Name), KeyPrefix: keyPrefixOf(plain), KeyHash: sha256hex(plain),
+		Scopes: strings.TrimSpace(f.Scopes), KBIDs: kbIDsText(f.KBIDs), Model: strings.TrimSpace(f.Model),
+		Enabled: f.Enabled, QuotaDaily: f.QuotaDaily, ExpireAt: exp,
+	}
+	if err := s.db.WithContext(ctx).Create(&m).Error; err != nil {
+		return nil, err
+	}
+	return &KeyCreated{KeyView: keyView(&m), Key: plain}, nil
+}
+
+// UpdateKey 修改元数据（不轮换 key）。
+func (s *Service) UpdateKey(ctx context.Context, id idgen.ID, f KeyForm) (*KeyView, error) {
+	m, err := s.get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	exp, err := parseTime(f.ExpireAt)
+	if err != nil {
+		return nil, response.BadRequest("error.bad_request").WithMsg("invalid expireAt")
+	}
+	m.Name = strings.TrimSpace(f.Name)
+	m.Scopes = strings.TrimSpace(f.Scopes)
+	m.KBIDs = kbIDsText(f.KBIDs)
+	m.Model = strings.TrimSpace(f.Model)
+	m.Enabled = f.Enabled
+	m.QuotaDaily = f.QuotaDaily
+	m.ExpireAt = exp
+	if err := s.db.WithContext(ctx).Save(m).Error; err != nil {
+		return nil, err
+	}
+	v := keyView(m)
+	return &v, nil
+}
+
+// DeleteKey 删除。
+func (s *Service) DeleteKey(ctx context.Context, ids []idgen.ID) error {
+	return s.db.WithContext(ctx).Where("id IN ?", ids64(ids)).Delete(&APIKey{}).Error
+}
+
+// Authenticate 用 Bearer 明文 key 鉴权：sha256 命中 biz_rag_api_key，校验启用 / 未过期，
+// 返回 key 与切到其归属租户的 context（对外接口在 d.Public，无租户上下文）。
+func (s *Service) Authenticate(ctx context.Context, bearer string) (*APIKey, context.Context, error) {
+	bearer = strings.TrimSpace(bearer)
+	if bearer == "" {
+		return nil, ctx, ErrKeyMissing
+	}
+	var k APIKey
+	err := s.db.WithContext(tenant.Skip(ctx)).Where("key_hash = ?", sha256hex(bearer)).First(&k).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ctx, ErrKeyInvalid
+	}
+	if err != nil {
+		return nil, ctx, err
+	}
+	if !k.Enabled {
+		return nil, ctx, ErrKeyDisabled
+	}
+	if k.ExpireAt != nil && k.ExpireAt.Before(nowUTC()) {
+		return nil, ctx, ErrKeyExpired
+	}
+	tctx := tenant.With(ctx, k.TenantID)
+	return &k, tctx, nil
+}
+
+// checkQuota 校验每日上限：key.QuotaDaily 请求数 + biz_rag_quota 里的 key / tenant 维度上限。
+func (s *Service) checkQuota(ctx context.Context, k *APIKey) error {
+	today := nowUTC().Format("2006-01-02")
+	rows, err := ragusage.QueryRange(ctx, s.db, today, today)
+	if err != nil {
+		return nil // 读用量失败时放行（fail-open）
+	}
+	sum := ragusage.SumRows(rows)
+	if k.QuotaDaily > 0 && sum.Requests >= int64(k.QuotaDaily) {
+		return ErrQuotaExceeded
+	}
+	var quotas []Quota
+	if err := s.db.WithContext(ctx).Where("enabled = ?", true).Find(&quotas).Error; err != nil {
+		return nil
+	}
+	keyRef, tenantRef := k.ID.String(), k.TenantID.String()
+	for i := range quotas {
+		q := quotas[i]
+		switch q.Scope {
+		case ScopeKey:
+			if q.RefID != "" && q.RefID != keyRef {
+				continue
+			}
+		case ScopeTenant:
+			if q.RefID != "" && q.RefID != tenantRef {
+				continue
+			}
+		default:
+			continue
+		}
+		if q.DailyRequests > 0 && sum.Requests >= q.DailyRequests {
+			return ErrQuotaExceeded
+		}
+		if q.DailyTokens > 0 && sum.TotalTokens >= q.DailyTokens {
+			return ErrQuotaExceeded
+		}
+	}
+	return nil
+}
+
+// recordUsage 记录一次对外调用（按天 + 来源 + 模型聚合）并更新 last_used_at。
+func (s *Service) recordUsage(ctx context.Context, k *APIKey, model string, prompt, completion int) {
+	_ = ragusage.Record(ctx, s.db, ragusage.Usage{
+		Source: "api", Model: model, PromptTokens: int64(prompt), CompletionTokens: int64(completion),
+	})
+	_ = s.db.WithContext(ctx).Model(&APIKey{}).Where("id = ?", int64(k.ID)).UpdateColumn("last_used_at", nowUTC()).Error
+}
+
+// Usage 返回 [start, end] 区间用量明细与汇总（按天字符串比较）。
+func (s *Service) Usage(ctx context.Context, start, end string) (*UsageResponse, error) {
+	rows, err := ragusage.QueryRange(ctx, s.db, start, end)
+	if err != nil {
+		return nil, err
+	}
+	if rows == nil {
+		rows = []ragusage.Daily{}
+	}
+	return &UsageResponse{Rows: rows, Sum: ragusage.SumRows(rows)}, nil
+}
+
+// --- 配额 CRUD ---
+
+func (s *Service) getQuota(ctx context.Context, id idgen.ID) (*Quota, error) {
+	var m Quota
+	err := s.db.WithContext(ctx).First(&m, "id = ?", int64(id)).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, response.NotFound("error.not_found")
+	}
+	return &m, err
+}
+
+func quotaView(m *Quota) QuotaView {
+	return QuotaView{ID: m.ID, Scope: m.Scope, RefID: m.RefID, DailyTokens: m.DailyTokens,
+		DailyRequests: m.DailyRequests, Enabled: m.Enabled, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt}
+}
+
+// ListQuotas 配额分页列表。
+func (s *Service) ListQuotas(ctx context.Context, q QuotaQuery) ([]QuotaView, int64, error) {
+	base := s.db.WithContext(ctx).Model(&Quota{})
+	if sc := strings.TrimSpace(q.Scope); sc != "" {
+		base = base.Where("scope = ?", sc)
+	}
+	if kw := strings.TrimSpace(q.Keyword); kw != "" {
+		base = base.Where("ref_id LIKE ?", likeArg(kw))
+	}
+	var total int64
+	if err := base.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var rows []Quota
+	if err := base.Order("id DESC").Offset((q.Page - 1) * q.PageSize).Limit(q.PageSize).Find(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	out := make([]QuotaView, len(rows))
+	for i := range rows {
+		out[i] = quotaView(&rows[i])
+	}
+	return out, total, nil
+}
+
+// GetQuota 详情。
+func (s *Service) GetQuota(ctx context.Context, id idgen.ID) (*QuotaView, error) {
+	m, err := s.getQuota(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	v := quotaView(m)
+	return &v, nil
+}
+
+// SaveQuota 新增 / 修改配额。
+func (s *Service) SaveQuota(ctx context.Context, id idgen.ID, f QuotaForm) (*QuotaView, error) {
+	var m Quota
+	if id != 0 {
+		cur, err := s.getQuota(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		m = *cur
+	}
+	m.Scope = strings.TrimSpace(f.Scope)
+	m.RefID = strings.TrimSpace(f.RefID)
+	m.DailyTokens = f.DailyTokens
+	m.DailyRequests = f.DailyRequests
+	m.Enabled = f.Enabled
+	db := s.db.WithContext(ctx)
+	if id == 0 {
+		if err := db.Create(&m).Error; err != nil {
+			return nil, err
+		}
+	} else if err := db.Save(&m).Error; err != nil {
+		return nil, err
+	}
+	v := quotaView(&m)
+	return &v, nil
+}
+
+// DeleteQuota 删除配额。
+func (s *Service) DeleteQuota(ctx context.Context, ids []idgen.ID) error {
+	return s.db.WithContext(ctx).Where("id IN ?", ids64(ids)).Delete(&Quota{}).Error
+}

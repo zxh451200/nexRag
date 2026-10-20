@@ -1,0 +1,113 @@
+{
+  "ragkb": {
+    "menu": "Knowledge Base",
+    "description": "Manage knowledge bases; each maps to one engine dataset",
+    "searchPlaceholder": "Search knowledge base",
+    "empty": "No knowledge base yet",
+    "tabs": {
+      "kb": "Knowledge Bases",
+      "members": "Members",
+      "approvals": "Approvals",
+      "shares": "Sharing"
+    },
+    "action": {
+      "add": "New knowledge base",
+      "edit": "Edit knowledge base",
+      "sync": "Sync to engine",
+      "syncSuccess": "Synced to engine",
+      "syncFailed": "Sync failed, check engine config"
+    },
+    "status": {
+      "pending": "Pending",
+      "ready": "Ready",
+      "error": "Failed"
+    },
+    "field": {
+      "name": "Name",
+      "description": "Description",
+      "engineDatasetId": "Engine dataset",
+      "embeddingModel": "Embedding model",
+      "chunkMethod": "Chunk method",
+      "chunkTokenNum": "Chunk size (tokens)",
+      "similarity": "Similarity threshold",
+      "vectorWeight": "Vector weight",
+      "docCount": "Documents",
+      "status": "Status",
+      "subjectType": "Subject type",
+      "subjectId": "Subject ID",
+      "role": "Role",
+      "kb": "Knowledge base",
+      "docId": "Document ID",
+      "action": "Action",
+      "reason": "Reason",
+      "note": "Reject note",
+      "createdAt": "Created at"
+    },
+    "member": {
+      "add": "Add member",
+      "edit": "Edit member",
+      "empty": "No members yet",
+      "selectKb": "Select knowledge base",
+      "selectKbHint": "Select a knowledge base first",
+      "subject": {
+        "user": "User",
+        "role": "Role",
+        "dept": "Department"
+      },
+      "role": {
+        "owner": "Owner",
+        "editor": "Editor",
+        "viewer": "Viewer"
+      }
+    },
+    "approval": {
+      "submit": "Submit approval",
+      "approve": "Approve",
+      "reject": "Reject",
+      "empty": "No approvals yet",
+      "all": "All statuses",
+      "approveConfirm": "Approve this request?",
+      "docIdHint": "Optional",
+      "action": {
+        "publish": "Publish",
+        "offline": "Offline",
+        "delete": "Delete"
+      },
+      "status": {
+        "pending": "Pending",
+        "approved": "Approved",
+        "rejected": "Rejected"
+      }
+    },
+    "validation": {
+      "nameRequired": "Name is required",
+      "subjectTypeRequired": "Subject type is required",
+      "subjectIdRequired": "Subject ID is required",
+      "roleRequired": "Role is required",
+      "kbRequired": "Knowledge base is required",
+      "actionRequired": "Action is required",
+      "noteRequired": "Reject note is required",
+      "targetTenantIdRequired": "Target tenant ID is required"
+    },
+    "share": {
+      "add": "Add share",
+      "empty": "No shares yet",
+      "selectKb": "Select knowledge base",
+      "selectKbHint": "Select a knowledge base first",
+      "targetTenantId": "Target tenant ID",
+      "permission": "Permission",
+      "enabled": "Status",
+      "enabledYes": "Enabled",
+      "enabledNo": "Disabled",
+      "remark": "Remark",
+      "revoke": "Revoke share",
+      "revokeConfirm": "Revoke this share?",
+      "received": "Shared with me",
+      "receivedEmpty": "No knowledge bases shared with you",
+      "ownerTenant": "Owner tenant",
+      "permissionValue": {
+        "read": "Read"
+      }
+    }
+  }
+}

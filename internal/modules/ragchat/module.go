@@ -1,0 +1,71 @@
+package ragchat
+
+import (
+	"context"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+
+	"nextrag--git/core"
+	"nextrag--git/core/middleware"
+	"nextrag--git/internal/modules/ragops"
+	logmod "nextrag--git/modules/log"
+	"nextrag--git/pkg/idgen"
+)
+
+// 与 internal/modules/modules.go 里的空导入配合：init 注册，main.go 不用再改。
+func init() { core.RegisterBuiltin(module{}) }
+
+type module struct{}
+
+func (module) Name() string { return "ragchat" }
+
+// 建表由 migrations/business/<引擎>/004_ragchat.sql 在启动时自动执行（重启服务即可）。
+
+// Seed 种入菜单与按钮权限（setup.Seeder），幂等。
+func (module) Seed(db *gorm.DB) error { return seedMenus(db) }
+
+// SeedOnStartup 每次启动补齐缺失的菜单（setup.StartupSeeder）；已齐全时只有一次查询。
+func (module) SeedOnStartup(db *gorm.DB) error { return seedMenus(db) }
+
+// audit 返回写操作审计中间件：请求时再取 log.Default()（业务模块的 init 早于内置模块，
+// 在 Register 里缓存会拿到 nil）。
+func audit(name, typ string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if svc := logmod.Default(); svc != nil {
+			svc.Middleware(name, typ)(c)
+			return
+		}
+		c.Next()
+	}
+}
+
+// Register 注册路由（/api/v1 下，默认要求登录），权限码前缀 ragchat:。
+func (module) Register(r *gin.RouterGroup, d *core.Deps) {
+	svc := NewService(d.DB)
+	svc.notify = func(ctx context.Context, appID idgen.ID, question string) {
+		ragops.NotifyHandoff(ctx, d.DB, d.Config, d.Log, appID, question)
+	}
+	h := NewHandler(svc)
+	chatLimiter := middleware.RateLimit(d.Cache, d.Log, "ragchat", middleware.ByUser(), 60, time.Minute)
+
+	// 会话
+	r.GET("/ragchats/conversations", core.Perm("ragchat:list"), h.ListConversations)
+	r.POST("/ragchats/conversations", core.Perm("ragchat:edit"), audit("ragchat", "create"), h.CreateConversation)
+	r.GET("/ragchats/conversations/:id", core.Perm("ragchat:list"), h.GetConversation)
+	r.DELETE("/ragchats/conversations/:id", core.Perm("ragchat:delete"), audit("ragchat", "delete"), h.DeleteConversation)
+
+	// 问答 / 反馈 / 转人工
+	r.POST("/ragchats/stream", core.Perm("ragchat:edit"), chatLimiter, h.Stream)
+	r.POST("/ragchats/messages/:id/feedback", core.Perm("ragchat:edit"), audit("ragchat", "update"), h.Feedback)
+	r.POST("/ragchats/conversations/:id/ticket", core.Perm("ragchat:edit"), audit("ragchat", "create"), h.CreateTicket)
+	r.GET("/ragchats/tickets", core.Perm("ragchat:list"), h.ListTickets)
+	r.PUT("/ragchats/tickets/:id", core.Perm("ragchat:edit"), audit("ragchat", "update"), h.UpdateTicket)
+
+	// 提示词模板
+	r.GET("/ragchats/prompts", core.Perm("ragchat:list"), h.ListPrompts)
+	r.POST("/ragchats/prompts", core.Perm("ragchat:edit"), audit("ragchat", "create"), h.CreatePrompt)
+	r.PUT("/ragchats/prompts/:id", core.Perm("ragchat:edit"), audit("ragchat", "update"), h.UpdatePrompt)
+	r.DELETE("/ragchats/prompts/:id", core.Perm("ragchat:delete"), audit("ragchat", "delete"), h.DeletePrompt)
+}

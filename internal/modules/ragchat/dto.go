@@ -1,0 +1,123 @@
+package ragchat
+
+import (
+	"encoding/json"
+	"time"
+
+	"nextrag--git/pkg/idgen"
+)
+
+// ConversationView 是会话的接口表示（ID 一律是字符串）。
+type ConversationView struct {
+	ID            idgen.ID   `json:"id"`
+	Title         string     `json:"title"`
+	KBIDs         []string   `json:"kbIds"`
+	AppID         idgen.ID   `json:"appId"`
+	UserID        idgen.ID   `json:"userId"`
+	MessageCount  int        `json:"messageCount"`
+	Status        string     `json:"status"`
+	LastMessageAt *time.Time `json:"lastMessageAt"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	UpdatedAt     time.Time  `json:"updatedAt"`
+}
+
+// ConversationForm 是新建会话的请求体。
+type ConversationForm struct {
+	Title string   `json:"title" binding:"max=255"`
+	KBIDs []string `json:"kbIds"`
+}
+
+// ConversationQuery 是会话列表查询条件。
+type ConversationQuery struct {
+	Keyword  string
+	Page     int
+	PageSize int
+}
+
+// ConversationDetail 是会话详情：会话本身 + 最近若干条消息。
+type ConversationDetail struct {
+	Conversation ConversationView `json:"conversation"`
+	Messages     []MessageView    `json:"messages"`
+}
+
+// MessageView 是消息的接口表示。
+type MessageView struct {
+	ID              idgen.ID        `json:"id"`
+	ConversationID  idgen.ID        `json:"conversationId"`
+	Role            string          `json:"role"`
+	Content         string          `json:"content"`
+	Citations       json.RawMessage `json:"citations"`
+	Tokens          int             `json:"tokens"`
+	LatencyMs       int             `json:"latencyMs"`
+	Feedback        string          `json:"feedback"`
+	FeedbackComment string          `json:"feedbackComment"`
+	GuardHit        string          `json:"guardHit"`
+	CreatedAt       time.Time       `json:"createdAt"`
+}
+
+// StreamRequest 是 SSE 问答（POST /ragchats/stream）的请求体。
+type StreamRequest struct {
+	ConversationID string   `json:"conversationId"`
+	Question       string   `json:"question" binding:"required,max=4000"`
+	KBIDs          []string `json:"kbIds"`
+	TopK           int      `json:"topK" binding:"max=50"`
+	SystemPrompt   string   `json:"systemPrompt"`
+}
+
+// FeedbackForm 是消息反馈请求体；rating 取 up / down。
+type FeedbackForm struct {
+	Rating  string `json:"rating" binding:"required,oneof=up down"`
+	Comment string `json:"comment" binding:"max=500"`
+}
+
+// TicketForm 是转人工请求体。
+type TicketForm struct {
+	Question string `json:"question" binding:"max=4000"`
+	Note     string `json:"note" binding:"max=1000"`
+}
+
+// TicketUpdateForm 是工单更新请求体（改状态 / 指派）。
+type TicketUpdateForm struct {
+	Status     string `json:"status" binding:"omitempty,oneof=open processing closed"`
+	AssigneeID string `json:"assigneeId"`
+}
+
+// TicketView 是工单的接口表示。
+type TicketView struct {
+	ID             idgen.ID  `json:"id"`
+	ConversationID idgen.ID  `json:"conversationId"`
+	Question       string    `json:"question"`
+	Status         string    `json:"status"`
+	AssigneeID     idgen.ID  `json:"assigneeId"`
+	Channel        string    `json:"channel"`
+	Note           string    `json:"note"`
+	CreatedAt      time.Time `json:"createdAt"`
+	UpdatedAt      time.Time `json:"updatedAt"`
+}
+
+// TicketQuery 是工单列表查询条件。
+type TicketQuery struct {
+	Status   string
+	Keyword  string
+	Page     int
+	PageSize int
+}
+
+// PromptView 是提示词模板的接口表示。
+type PromptView struct {
+	ID           idgen.ID  `json:"id"`
+	Name         string    `json:"name"`
+	Scene        string    `json:"scene"`
+	SystemPrompt string    `json:"systemPrompt"`
+	Enabled      bool      `json:"enabled"`
+	CreatedAt    time.Time `json:"createdAt"`
+	UpdatedAt    time.Time `json:"updatedAt"`
+}
+
+// PromptForm 是提示词模板的请求体。
+type PromptForm struct {
+	Name         string `json:"name" binding:"required,max=255"`
+	Scene        string `json:"scene" binding:"max=64"`
+	SystemPrompt string `json:"systemPrompt"`
+	Enabled      bool   `json:"enabled"`
+}

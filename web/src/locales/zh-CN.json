@@ -1,0 +1,8 @@
+{
+  "common": {
+    "enabled": "启用",
+    "disabled": "禁用",
+    "copy": "复制",
+    "copySuccess": "已复制"
+  }
+}

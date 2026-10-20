@@ -1,0 +1,11 @@
+{
+  "identities": [
+    {
+      "name": "nexrag",
+      "credentials": [
+        { "accessKey": "nexrag", "secretKey": "nexrag-secret" }
+      ],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

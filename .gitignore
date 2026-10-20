@@ -1,0 +1,19 @@
+node_modules/
+dist/
+bin/
+data/*
+!data/.gitkeep
+logs/*
+!logs/.gitkeep
+backup/
+config/config.yaml
+.env.local
+*.log
+
+# 插件授权私钥（开发用，禁止提交）
+.dev-keys/
+
+# 本仓库构建产物与临时缓存（追加，勿覆盖框架区）
+*.exe
+.tmp_gocache/
+web/dist/

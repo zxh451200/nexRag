@@ -1,0 +1,91 @@
+// Package ragchat 实现站内智能问答：会话 / 消息 / 提示词模板 / 转人工工单。
+// 问答生成复用 internal/ragpipeline，用量记入 internal/ragusage。业务表使用 biz_rag_ 前缀，
+// 模型嵌入 TenantModel（多租户 + 雪花 ID）。
+package ragchat
+
+import (
+	"time"
+
+	"nextrag--git/core/database"
+	"nextrag--git/pkg/idgen"
+)
+
+// 会话状态。
+const (
+	StatusActive = "active"
+	StatusClosed = "closed"
+)
+
+// 消息角色。
+const (
+	RoleUser      = "user"
+	RoleAssistant = "assistant"
+	RoleSystem    = "system"
+)
+
+// 消息反馈。
+const (
+	FeedbackUp   = "up"
+	FeedbackDown = "down"
+)
+
+// 工单状态。
+const (
+	TicketOpen       = "open"
+	TicketProcessing = "processing"
+	TicketClosed     = "closed"
+)
+
+// Conversation 对应表 biz_rag_conversation：一次会话（问答线程）。
+type Conversation struct {
+	database.TenantModel
+	Title         string     `gorm:"column:title"`
+	KBIDs         string     `gorm:"column:kb_ids"` // JSON 数组文本
+	AppID         idgen.ID   `gorm:"column:app_id"`
+	UserID        idgen.ID   `gorm:"column:user_id"`
+	MessageCount  int        `gorm:"column:message_count"`
+	Status        string     `gorm:"column:status"`
+	LastMessageAt *time.Time `gorm:"column:last_message_at"`
+}
+
+func (Conversation) TableName() string { return "biz_rag_conversation" }
+
+// Message 对应表 biz_rag_message：会话中的一条消息。
+type Message struct {
+	database.TenantModel
+	ConversationID  idgen.ID `gorm:"column:conversation_id"`
+	Role            string   `gorm:"column:role"`
+	Content         string   `gorm:"column:content"`
+	Citations       string   `gorm:"column:citations"` // JSON 数组文本
+	Tokens          int      `gorm:"column:tokens"`
+	LatencyMs       int      `gorm:"column:latency_ms"`
+	Feedback        string   `gorm:"column:feedback"`
+	FeedbackComment string   `gorm:"column:feedback_comment"`
+	GuardHit        string   `gorm:"column:guard_hit"`
+}
+
+func (Message) TableName() string { return "biz_rag_message" }
+
+// PromptTemplate 对应表 biz_rag_prompt_template：可复用的系统提示词模板。
+type PromptTemplate struct {
+	database.TenantModel
+	Name         string `gorm:"column:name"`
+	Scene        string `gorm:"column:scene"`
+	SystemPrompt string `gorm:"column:system_prompt"`
+	Enabled      bool   `gorm:"column:enabled"`
+}
+
+func (PromptTemplate) TableName() string { return "biz_rag_prompt_template" }
+
+// Ticket 对应表 biz_rag_ticket：转人工工单。
+type Ticket struct {
+	database.TenantModel
+	ConversationID idgen.ID `gorm:"column:conversation_id"`
+	Question       string   `gorm:"column:question"`
+	Status         string   `gorm:"column:status"`
+	AssigneeID     idgen.ID `gorm:"column:assignee_id"`
+	Channel        string   `gorm:"column:channel"`
+	Note           string   `gorm:"column:note"`
+}
+
+func (Ticket) TableName() string { return "biz_rag_ticket" }

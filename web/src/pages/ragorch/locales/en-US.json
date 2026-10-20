@@ -1,0 +1,112 @@
+{
+  "ragorch": {
+    "menu": "Orchestration",
+    "description": "Compose general DAG workflows on a canvas: drag nodes, connect, validate and run",
+    "searchPlaceholder": "Search workflow name",
+    "empty": "No workflows yet",
+    "action": {
+      "add": "New workflow",
+      "edit": "Edit info",
+      "openEditor": "Open canvas"
+    },
+    "status": {
+      "draft": "Draft",
+      "published": "Published"
+    },
+    "runStatus": {
+      "pending": "Pending",
+      "running": "Running",
+      "success": "Success",
+      "failed": "Failed",
+      "skipped": "Skipped"
+    },
+    "onError": {
+      "fail": "Abort on error",
+      "continue": "Continue on error"
+    },
+    "node": {
+      "start": "Start",
+      "end": "End",
+      "llm": "LLM",
+      "retrieval": "Retrieval",
+      "rerank": "Rerank",
+      "classifier": "Classifier",
+      "condition": "Condition",
+      "template": "Template",
+      "http": "HTTP request",
+      "aggregator": "Aggregator",
+      "answer": "Answer"
+    },
+    "field": {
+      "name": "Name",
+      "description": "Description",
+      "status": "Status",
+      "enabled": "Enabled",
+      "version": "Version",
+      "prompt": "Prompt",
+      "system": "System prompt",
+      "model": "Model",
+      "temperature": "Temperature",
+      "maxTokens": "Max tokens",
+      "query": "Query",
+      "kbIds": "Knowledge base IDs (comma separated)",
+      "topK": "TopK",
+      "similarity": "Similarity",
+      "rerank": "Rerank",
+      "source": "Source node",
+      "topN": "TopN",
+      "input": "Input",
+      "classes": "Classes (comma separated)",
+      "left": "Left",
+      "op": "Operator",
+      "right": "Right",
+      "template": "Template",
+      "url": "URL",
+      "method": "Method",
+      "headers": "Headers (JSON)",
+      "body": "Body",
+      "output": "Output template",
+      "timeoutMs": "Timeout (ms)",
+      "retries": "Retries",
+      "onError": "On error",
+      "question": "Question",
+      "elapsed": "Elapsed"
+    },
+    "editor": {
+      "back": "Back",
+      "history": "Run history",
+      "validate": "Validate",
+      "validateOk": "Valid ({{count}} nodes)",
+      "run": "Run",
+      "runOk": "Run succeeded",
+      "runFailed": "Run failed",
+      "runTitle": "Run workflow",
+      "questionPlaceholder": "Enter the question",
+      "palette": "Node palette (click or drag)",
+      "properties": "Node properties",
+      "selectNode": "Select a node on the canvas to edit it",
+      "advanced": "Advanced (timeout / retry / on error)",
+      "runResult": "Run result",
+      "badJson": "Headers is not valid JSON",
+      "noRuns": "No runs yet"
+    },
+    "version": {
+      "title": "Versions",
+      "open": "Versions",
+      "save": "Save current as version",
+      "note": "Version note",
+      "notePlaceholder": "Optional: describe this change",
+      "empty": "No versions yet",
+      "publish": "Publish",
+      "load": "Load to canvas",
+      "publishConfirm": "Publish this version? The workflow graph will be overwritten.",
+      "number": "Version",
+      "saveOk": "Saved as version v{{version}}",
+      "publishOk": "Version published",
+      "loaded": "Loaded to canvas"
+    },
+    "validation": {
+      "nameRequired": "Name is required"
+    }
+  }
+}

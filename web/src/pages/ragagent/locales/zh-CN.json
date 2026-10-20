@@ -1,0 +1,60 @@
+{
+  "ragagent": {
+    "menu": "Agent 与工具",
+    "description": "管理智能体与工具（HTTP / MCP），支持试运行与工具测试",
+    "tabs": { "agents": "智能体", "tools": "工具", "market": "工具市场" },
+    "kind": { "chat": "对话型", "tool": "工具型" },
+    "toolType": { "http": "HTTP", "mcp": "MCP" },
+    "field": {
+      "name": "名称",
+      "description": "描述",
+      "kind": "类型",
+      "model": "模型",
+      "kbIds": "知识库 ID（逗号分隔）",
+      "systemPrompt": "系统提示",
+      "tools": "工具 ID（逗号分隔）",
+      "config": "配置（JSON）",
+      "enabled": "启用"
+    },
+    "agent": {
+      "field": { "name": "名称", "kind": "类型", "model": "模型", "enabled": "启用" },
+      "searchPlaceholder": "搜索智能体名称",
+      "empty": "暂无智能体",
+      "action": { "add": "新建智能体", "edit": "编辑智能体", "run": "试运行" },
+      "runTitle": "试运行结果",
+      "answer": "最终答案",
+      "calls": "工具调用记录",
+      "steps": "执行步骤",
+      "degraded": "已降级",
+      "llmUsed": "LLM 工具调用"
+    },
+    "tool": {
+      "field": { "name": "名称", "type": "类型", "description": "描述", "enabled": "启用" },
+      "searchPlaceholder": "搜索工具名称",
+      "empty": "暂无工具",
+      "action": { "add": "新建工具", "edit": "编辑工具", "test": "测试工具" },
+      "testTitle": "工具测试结果"
+    },
+    "market": {
+      "hint": "一键把内置工具模板安装到当前租户；已安装的模板会标记为「已安装」，再次安装仅刷新描述与配置。",
+      "empty": "暂无内置模板",
+      "installed": "已安装",
+      "notInstalled": "未安装",
+      "needAuth": "需鉴权",
+      "installSuccess": "安装成功",
+      "field": { "name": "模板", "category": "分类", "type": "类型", "description": "描述", "auth": "鉴权", "status": "状态" },
+      "action": { "install": "安装" },
+      "category": {
+        "http": "通用 HTTP",
+        "crawler": "内容抓取",
+        "search": "企业搜索",
+        "internal": "内部 API",
+        "mcp": "MCP",
+        "knowledge": "知识检索",
+        "office": "办公协同",
+        "notify": "通知"
+      }
+    },
+    "validation": { "nameRequired": "名称不能为空", "configJson": "配置必须是合法 JSON" }
+  }
+}

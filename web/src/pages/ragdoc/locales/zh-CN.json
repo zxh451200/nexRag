@@ -1,0 +1,143 @@
+{
+  "ragdoc": {
+    "menu": "知识文档",
+    "description": "上传文档、追踪解析进度、查看分块",
+    "searchPlaceholder": "搜索文档标题",
+    "empty": "暂无文档",
+    "tabs": {
+      "documents": "文档",
+      "tags": "标签",
+      "qa": "QA 对",
+      "annotations": "标注",
+      "sources": "数据源"
+    },
+    "action": {
+      "add": "上传文档",
+      "edit": "编辑文档",
+      "refresh": "刷新解析状态",
+      "refreshSuccess": "已刷新解析状态",
+      "refreshFailed": "刷新失败",
+      "chunks": "查看分块",
+      "autoTag": "自动打标签",
+      "autoTagSuccess": "已新增 {{num}} 个标签：{{tags}}",
+      "autoTagNone": "未发现新的标签",
+      "autoTagFailed": "自动打标签失败",
+      "autoTagBatchSuccess": "已为 {{docs}} 个文档新增 {{num}} 个标签"
+    },
+    "status": {
+      "pending": "待解析",
+      "running": "解析中",
+      "done": "已完成",
+      "failed": "解析失败"
+    },
+    "chunks": {
+      "title": "分块列表",
+      "empty": "暂无分块"
+    },
+    "field": {
+      "kbId": "所属知识库",
+      "kbIdPlaceholder": "请选择知识库",
+      "title": "标题",
+      "file": "文件",
+      "fileHint": "支持 PDF / Word / Excel / Markdown / 纯文本等，由引擎解析",
+      "filename": "文件名",
+      "size": "大小",
+      "chunkCount": "分块数",
+      "status": "状态",
+      "expireAt": "有效期",
+      "expired": "是否过期",
+      "enabled": "启用"
+    },
+    "expire": {
+      "all": "全部",
+      "expired": "已过期",
+      "fresh": "有效",
+      "none": "永不过期"
+    },
+    "tag": {
+      "document": "选择文档",
+      "documentPlaceholder": "请选择文档",
+      "tag": "标签",
+      "add": "添加标签",
+      "addPlaceholder": "输入标签内容",
+      "empty": "该文档暂无标签",
+      "selectHint": "请先选择文档"
+    },
+    "qa": {
+      "action": {
+        "add": "新增 QA",
+        "edit": "编辑 QA"
+      },
+      "searchPlaceholder": "搜索问题",
+      "empty": "暂无 QA 对",
+      "field": {
+        "question": "问题",
+        "answer": "答案",
+        "sourceDocId": "来源文档 ID"
+      }
+    },
+    "annotation": {
+      "action": {
+        "add": "新增标注",
+        "edit": "编辑标注"
+      },
+      "searchPlaceholder": "搜索问题",
+      "empty": "暂无标注",
+      "field": {
+        "question": "问题",
+        "answer": "原始回答",
+        "corrected": "修正回答",
+        "status": "状态",
+        "messageId": "消息 ID"
+      }
+    },
+    "annotationStatus": {
+      "all": "全部状态",
+      "pending": "待处理",
+      "done": "已完成"
+    },
+    "syncSource": {
+      "action": {
+        "add": "新增数据源",
+        "edit": "编辑数据源",
+        "run": "立即同步",
+        "runSuccess": "同步已触发"
+      },
+      "searchPlaceholder": "搜索数据源名称",
+      "empty": "暂无数据源",
+      "field": {
+        "kind": "类型",
+        "name": "名称",
+        "config": "配置 (JSON)",
+        "configHint": "值为密钥，保存后按密文存储，回显统一打码为 ********",
+        "lastSyncAt": "最近同步"
+      },
+      "status": {
+        "idle": "空闲",
+        "running": "同步中",
+        "error": "错误"
+      }
+    },
+    "syncKind": {
+      "confluence": "Confluence",
+      "notion": "Notion",
+      "sharepoint": "SharePoint",
+      "feishu": "飞书",
+      "dingtalk": "钉钉",
+      "gdrive": "Google Drive",
+      "s3": "S3",
+      "web": "网页",
+      "db": "数据库",
+      "jira": "Jira",
+      "gitlab": "GitLab"
+    },
+    "validation": {
+      "titleRequired": "标题不能为空",
+      "kbRequired": "请选择知识库",
+      "fileRequired": "请选择要上传的文件",
+      "questionRequired": "问题不能为空",
+      "nameRequired": "名称不能为空",
+      "configInvalid": "配置必须是合法的 JSON 对象"
+    }
+  }
+}

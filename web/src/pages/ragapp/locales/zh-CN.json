@@ -1,0 +1,89 @@
+{
+  "ragapp": {
+    "menu": "AI 应用",
+    "description": "知识库问答应用、发布嵌入、合规标识与灰度实验",
+    "searchPlaceholder": "搜索名称",
+    "empty": "暂无数据",
+    "tabs": {
+      "apps": "应用",
+      "publish": "发布",
+      "compliance": "合规标识",
+      "abTests": "灰度实验"
+    },
+    "action": {
+      "add": "新建应用",
+      "edit": "编辑应用",
+      "publish": "发布"
+    },
+    "field": {
+      "name": "名称",
+      "description": "描述",
+      "mode": "模式",
+      "kbIds": "知识库",
+      "kbEmpty": "暂无知识库，请先在知识库页创建",
+      "systemPrompt": "系统提示词",
+      "systemPromptHint": "留空使用默认提示词",
+      "greeting": "欢迎语",
+      "model": "模型",
+      "topk": "TopK",
+      "enabled": "启用",
+      "kbCount": "知识库数"
+    },
+    "mode": {
+      "all": "全部模式",
+      "simple": "简易视图",
+      "workflow": "工作流"
+    },
+    "status": {
+      "on": "启用",
+      "off": "停用"
+    },
+    "channel": {
+      "web": "网页",
+      "iframe": "iframe 嵌入",
+      "api": "接口"
+    },
+    "publish": {
+      "token": "Token",
+      "channel": "渠道",
+      "visits": "访问量",
+      "expireAt": "过期时间",
+      "neverExpire": "永不过期",
+      "link": "分享链接",
+      "open": "打开",
+      "pickApp": "选择应用",
+      "generate": "生成发布",
+      "empty": "暂无发布记录",
+      "copyIframe": "复制 iframe",
+      "copyScript": "复制挂件"
+    },
+    "compliance": {
+      "name": "名称",
+      "labelText": "标识文案",
+      "labelPlaceholder": "本回答由 AI 生成，仅供参考",
+      "aiLabel": "AI 标识",
+      "watermark": "水印",
+      "add": "新建合规档案",
+      "edit": "编辑合规档案"
+    },
+    "ab": {
+      "name": "名称",
+      "appId": "应用",
+      "variantA": "变体 A",
+      "variantB": "变体 B",
+      "metric": "指标",
+      "status": "状态",
+      "result": "结果",
+      "add": "新建实验",
+      "edit": "编辑实验"
+    },
+    "abStatus": {
+      "draft": "草稿",
+      "running": "运行中",
+      "done": "已完成"
+    },
+    "validation": {
+      "nameRequired": "名称不能为空"
+    }
+  }
+}

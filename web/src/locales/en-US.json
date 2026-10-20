@@ -1,0 +1,8 @@
+{
+  "common": {
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "copy": "Copy",
+    "copySuccess": "Copied"
+  }
+}

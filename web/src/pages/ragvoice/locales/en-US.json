@@ -1,0 +1,32 @@
+{
+  "ragvoice": {
+    "menu": "Voice",
+    "description": "Configure ASR / TTS services for transcription and speech synthesis",
+    "searchPlaceholder": "Search service name",
+    "empty": "No voice services",
+    "tabs": { "profiles": "Profiles", "playground": "Playground" },
+    "kind": { "asr": "ASR", "tts": "TTS" },
+    "action": { "add": "New voice service", "edit": "Edit voice service" },
+    "field": {
+      "name": "Name",
+      "kind": "Type",
+      "provider": "Provider",
+      "baseUrl": "Base URL",
+      "model": "Model",
+      "voice": "Voice",
+      "apiKey": "API Key",
+      "enabled": "Enabled",
+      "isDefault": "Default"
+    },
+    "playground": {
+      "transcribe": "Transcribe (ASR)",
+      "speech": "Synthesize (TTS)",
+      "chooseFile": "Please choose an audio file first",
+      "startTranscribe": "Transcribe",
+      "startSpeech": "Synthesize",
+      "speechPlaceholder": "Text to synthesize",
+      "voicePlaceholder": "Voice (optional)"
+    },
+    "validation": { "nameRequired": "Name is required" }
+  }
+}

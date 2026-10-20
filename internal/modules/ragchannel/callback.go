@@ -1,0 +1,324 @@
+package ragchannel
+
+import (
+	"crypto/sha1"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/xml"
+	"errors"
+	"io"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"nextrag--git/pkg/idgen"
+)
+
+// 回调请求体上限，防止匿名接口被超大 body 打爆。
+const callbackMaxBody = 1 << 20
+
+// wxMessage 是企业微信 / 公众号回调 XML 的消息体（外层加密时只有 Encrypt）。
+type wxMessage struct {
+	XMLName      xml.Name `xml:"xml"`
+	ToUserName   string   `xml:"ToUserName"`
+	FromUserName string   `xml:"FromUserName"`
+	CreateTime   string   `xml:"CreateTime"`
+	MsgType      string   `xml:"MsgType"`
+	Content      string   `xml:"Content"`
+	MsgId        string   `xml:"MsgId"`
+	AgentID      string   `xml:"AgentID"`
+	Encrypt      string   `xml:"Encrypt"`
+}
+
+// dingtalkBody 是钉钉自定义机器人回调的 JSON 体。
+type dingtalkBody struct {
+	MsgType string `json:"msgtype"`
+	Text    struct {
+		Content string `json:"content"`
+	} `json:"text"`
+	SenderStaffID string `json:"senderStaffId"`
+	SenderID      string `json:"senderId"`
+	MsgID         string `json:"msgId"`
+}
+
+// feishuBody 是飞书事件回调的 JSON 体（url_verification 或 event）。
+type feishuBody struct {
+	Type      string `json:"type"`
+	Challenge string `json:"challenge"`
+	Encrypt   string `json:"encrypt"`
+	Header    struct {
+		EventID string `json:"event_id"`
+	} `json:"header"`
+	Event struct {
+		Message struct {
+			Content   string `json:"content"`
+			MessageID string `json:"message_id"`
+		} `json:"message"`
+		Sender struct {
+			SenderID struct {
+				OpenID string `json:"open_id"`
+				UserID string `json:"user_id"`
+			} `json:"sender_id"`
+		} `json:"sender"`
+	} `json:"event"`
+}
+
+// callbackChannel 解析 :id 并加载启用中的渠道（匿名回调共用）。
+func (h *Handler) callbackChannel(c *gin.Context) (*Channel, bool) {
+	id, err := idgen.Parse(c.Param("id"))
+	if err != nil || id == 0 {
+		c.String(http.StatusBadRequest, "bad request")
+		return nil, false
+	}
+	ch, err := h.svc.get(c.Request.Context(), id)
+	if err != nil || !ch.Enabled {
+		c.String(http.StatusNotFound, "channel not found")
+		return nil, false
+	}
+	return ch, true
+}
+
+// plainSignature 是明文模式（无 encrypt）下的 sha1(token, timestamp, nonce) 签名。
+func plainSignature(token, timestamp, nonce string) string {
+	parts := []string{token, timestamp, nonce}
+	sort.Strings(parts)
+	sum := sha1.Sum([]byte(strings.Join(parts, "")))
+	return hex.EncodeToString(sum[:])
+}
+
+// ---- 企业微信 ----
+
+// WecomVerify GET /ragchannels/:id/callback/wecom —— 企微 / 公众号 URL 验证。
+// 校验 msg_signature 后返回解密后的 echostr（未配置 AESKey 时原样返回）。
+func (h *Handler) WecomVerify(c *gin.Context) {
+	ch, ok := h.callbackChannel(c)
+	if !ok {
+		return
+	}
+	q := c.Request.URL.Query()
+	ts, nonce, sig, echostr := q.Get("timestamp"), q.Get("nonce"), q.Get("msg_signature"), q.Get("echostr")
+	if ch.Token != "" && !wecomVerifySig(ch.Token, ts, nonce, echostr, sig) {
+		c.String(http.StatusForbidden, "invalid signature")
+		return
+	}
+	if strings.TrimSpace(ch.EncodingAESKey) != "" {
+		plain, _, err := wecomDecrypt(ch.EncodingAESKey, echostr)
+		if err != nil {
+			c.String(http.StatusBadRequest, "decrypt failed")
+			return
+		}
+		c.String(http.StatusOK, "%s", plain)
+		return
+	}
+	c.String(http.StatusOK, "%s", echostr)
+}
+
+// WecomMessage POST /ragchannels/:id/callback/wecom
+func (h *Handler) WecomMessage(c *gin.Context) { h.handleWxMessage(c) }
+
+// WechatMessage POST /ragchannels/:id/callback/wechat_mp
+func (h *Handler) WechatMessage(c *gin.Context) { h.handleWxMessage(c) }
+
+// handleWxMessage 处理企业微信 / 公众号的入站消息，返回被动回复 XML。
+func (h *Handler) handleWxMessage(c *gin.Context) {
+	ch, ok := h.callbackChannel(c)
+	if !ok {
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(c.Request.Body, callbackMaxBody))
+	if err != nil {
+		c.String(http.StatusBadRequest, "read body failed")
+		return
+	}
+	msg, encrypted, err := parseWxBody(ch, c, body)
+	if err != nil {
+		c.String(http.StatusForbidden, "verify failed")
+		return
+	}
+	if msg.MsgType != "text" || strings.TrimSpace(msg.Content) == "" {
+		c.String(http.StatusOK, "")
+		return
+	}
+	answer, _ := h.svc.answer(c.Request.Context(), ch, msg.FromUserName, msg.Content, msg.MsgId, string(body))
+	if strings.TrimSpace(answer) == "" {
+		c.String(http.StatusOK, "")
+		return
+	}
+	reply := wxReplyXML(msg.FromUserName, msg.ToUserName, answer)
+	if encrypted && strings.TrimSpace(ch.EncodingAESKey) != "" {
+		if enc, err := wecomEncrypt(ch.EncodingAESKey, ch.AppID, reply); err == nil {
+			reply = wxEncryptedReplyXML(ch.Token, enc)
+		}
+	}
+	c.Data(http.StatusOK, "application/xml; charset=utf-8", []byte(reply))
+}
+
+// parseWxBody 校验签名并解析（必要时解密）企业微信 / 公众号消息体。
+func parseWxBody(ch *Channel, c *gin.Context, body []byte) (wxMessage, bool, error) {
+	var outer wxMessage
+	if err := xml.Unmarshal(body, &outer); err != nil {
+		return wxMessage{}, false, err
+	}
+	q := c.Request.URL.Query()
+	ts, nonce, sig := q.Get("timestamp"), q.Get("nonce"), q.Get("msg_signature")
+	if strings.TrimSpace(outer.Encrypt) != "" {
+		if ch.Token != "" && !wecomVerifySig(ch.Token, ts, nonce, outer.Encrypt, sig) {
+			return wxMessage{}, false, errors.New("invalid signature")
+		}
+		plain, _, err := wecomDecrypt(ch.EncodingAESKey, outer.Encrypt)
+		if err != nil {
+			return wxMessage{}, false, err
+		}
+		var inner wxMessage
+		if err := xml.Unmarshal([]byte(plain), &inner); err != nil {
+			return wxMessage{}, false, err
+		}
+		return inner, true, nil
+	}
+	if ch.Token != "" {
+		if sig == "" || sig != plainSignature(ch.Token, ts, nonce) {
+			return wxMessage{}, false, errors.New("invalid signature")
+		}
+	}
+	return outer, false, nil
+}
+
+// wxReplyXML 构造明文被动回复。
+func wxReplyXML(toUser, fromUser, content string) string {
+	var b strings.Builder
+	b.WriteString("<xml>")
+	b.WriteString("<ToUserName>" + cdata(toUser) + "</ToUserName>")
+	b.WriteString("<FromUserName>" + cdata(fromUser) + "</FromUserName>")
+	b.WriteString("<CreateTime>" + strconv.FormatInt(time.Now().Unix(), 10) + "</CreateTime>")
+	b.WriteString("<MsgType>" + cdata("text") + "</MsgType>")
+	b.WriteString("<Content>" + cdata(content) + "</Content>")
+	b.WriteString("</xml>")
+	return b.String()
+}
+
+// wxEncryptedReplyXML 构造加密被动回复外层。
+func wxEncryptedReplyXML(token, encrypted string) string {
+	ts := strconv.FormatInt(time.Now().Unix(), 10)
+	nonce := strconv.FormatInt(time.Now().UnixNano()%1000000000, 10)
+	sig := wecomSignature(token, ts, nonce, encrypted)
+	var b strings.Builder
+	b.WriteString("<xml>")
+	b.WriteString("<Encrypt>" + cdata(encrypted) + "</Encrypt>")
+	b.WriteString("<MsgSignature>" + cdata(sig) + "</MsgSignature>")
+	b.WriteString("<TimeStamp>" + ts + "</TimeStamp>")
+	b.WriteString("<Nonce>" + cdata(nonce) + "</Nonce>")
+	b.WriteString("</xml>")
+	return b.String()
+}
+
+// ---- 钉钉 ----
+
+// DingtalkMessage POST /ragchannels/:id/callback/dingtalk
+func (h *Handler) DingtalkMessage(c *gin.Context) {
+	ch, ok := h.callbackChannel(c)
+	if !ok {
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(c.Request.Body, callbackMaxBody))
+	if err != nil {
+		c.String(http.StatusBadRequest, "read body failed")
+		return
+	}
+	ts := c.GetHeader("timestamp")
+	sign := c.GetHeader("sign")
+	secret := chSecret(ch)
+	if secret != "" && !dingtalkVerify(ts, secret, sign) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "invalid signature"})
+		return
+	}
+	var in dingtalkBody
+	if err := json.Unmarshal(body, &in); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "bad json"})
+		return
+	}
+	external := firstNonEmpty(in.SenderStaffID, in.SenderID)
+	answer, _ := h.svc.answer(c.Request.Context(), ch, external, in.Text.Content, in.MsgID, string(body))
+	c.JSON(http.StatusOK, gin.H{"msgtype": "text", "text": gin.H{"content": answer}})
+}
+
+// ---- 飞书 ----
+
+// FeishuMessage POST /ragchannels/:id/callback/feishu
+func (h *Handler) FeishuMessage(c *gin.Context) {
+	ch, ok := h.callbackChannel(c)
+	if !ok {
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(c.Request.Body, callbackMaxBody))
+	if err != nil {
+		c.String(http.StatusBadRequest, "read body failed")
+		return
+	}
+	ts := c.GetHeader("X-Lark-Request-Timestamp")
+	nonce := c.GetHeader("X-Lark-Request-Nonce")
+	sig := c.GetHeader("X-Lark-Signature")
+	encryptKey := firstNonEmpty(ch.AESKey, ch.EncodingAESKey)
+	if encryptKey != "" && !feishuVerify(ts, nonce, encryptKey, string(body), sig) {
+		c.JSON(http.StatusForbidden, gin.H{"code": 1, "msg": "invalid signature"})
+		return
+	}
+	var in feishuBody
+	if err := json.Unmarshal(body, &in); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"code": 1, "msg": "bad json"})
+		return
+	}
+	if in.Type == "url_verification" {
+		c.JSON(http.StatusOK, gin.H{"challenge": in.Challenge})
+		return
+	}
+	if strings.TrimSpace(in.Encrypt) != "" {
+		plain, derr := feishuDecrypt(encryptKey, in.Encrypt)
+		if derr != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"code": 1, "msg": "decrypt failed"})
+			return
+		}
+		var dec feishuBody
+		if err := json.Unmarshal([]byte(plain), &dec); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"code": 1, "msg": "bad json"})
+			return
+		}
+		in = dec
+	}
+	question := feishuText(in.Event.Message.Content)
+	external := firstNonEmpty(in.Event.Sender.SenderID.OpenID, in.Event.Sender.SenderID.UserID)
+	answer, _ := h.svc.answer(c.Request.Context(), ch, external, question, in.Event.Message.MessageID, string(body))
+	// 飞书事件回调不支持被动回复，answer 通过事件消息落库；主动推送需调用飞书接口（TODO）。
+	c.JSON(http.StatusOK, gin.H{"code": 0, "answer": answer})
+}
+
+// feishuText 从飞书消息 content（JSON 文本，如 {"text":"你好"}）里取纯文本。
+func feishuText(content string) string {
+	var v struct {
+		Text string `json:"text"`
+	}
+	if json.Unmarshal([]byte(content), &v) == nil && strings.TrimSpace(v.Text) != "" {
+		return v.Text
+	}
+	return strings.TrimSpace(content)
+}
+
+// chSecret 返回渠道明文密钥：优先 secret（加密存储），回退到 token。
+func chSecret(ch *Channel) string {
+	if s, err := decryptSecret(ch.Secret); err == nil && strings.TrimSpace(s) != "" {
+		return s
+	}
+	return strings.TrimSpace(ch.Token)
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}

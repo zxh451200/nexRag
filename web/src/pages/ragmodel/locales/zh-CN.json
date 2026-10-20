@@ -1,0 +1,58 @@
+{
+  "ragmodel": {
+    "menu": "模型与引擎",
+    "description": "管理 LLM / Embedding / Rerank 等模型接入，以及 RAG 引擎配置",
+    "searchPlaceholder": "搜索模型名称",
+    "empty": "暂无模型配置",
+    "tabs": {
+      "models": "模型与引擎",
+      "embedding": "Embedding 配置"
+    },
+    "action": {
+      "add": "新增模型",
+      "edit": "编辑模型"
+    },
+    "status": {
+      "on": "启用",
+      "off": "停用"
+    },
+    "kind": {
+      "llm": "大语言模型",
+      "embedding": "向量模型",
+      "rerank": "重排模型",
+      "asr": "语音识别",
+      "tts": "语音合成",
+      "ocr": "文字识别",
+      "engine": "RAG 引擎"
+    },
+    "field": {
+      "kind": "类型",
+      "name": "名称",
+      "provider": "提供方",
+      "baseUrl": "接口地址",
+      "model": "模型标识",
+      "apiKey": "API Key",
+      "dimension": "向量维度",
+      "enabled": "启用",
+      "isDefault": "设为默认"
+    },
+    "profile": {
+      "add": "新增 Embedding 配置",
+      "edit": "编辑 Embedding 配置",
+      "empty": "暂无 Embedding 配置",
+      "apiKeyKeep": "留空表示不修改"
+    },
+    "test": {
+      "action": "测试",
+      "success": "连通性正常",
+      "failed": "连通性测试未通过",
+      "configIncomplete": "配置不完整：接口地址或模型标识为空",
+      "upstream": "上游不可用",
+      "timeout": "超时",
+      "unsupported": "该类型暂不支持连通性测试"
+    },
+    "validation": {
+      "nameRequired": "名称不能为空"
+    }
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "common": {
+    "copy": "复制",
+    "copySuccess": "已复制"
+  },
+  "ragchannel": {
+    "menu": "IM 渠道",
+    "description": "接入企业微信 / 公众号 / 钉钉 / 飞书，绑定问答应用后自动应答",
+    "searchPlaceholder": "搜索渠道名称或 AppID",
+    "empty": "暂无渠道",
+    "pickChannel": "选择渠道",
+    "tabs": {
+      "channels": "渠道",
+      "bindings": "绑定",
+      "messages": "消息"
+    },
+    "action": {
+      "add": "新增渠道",
+      "edit": "编辑渠道"
+    },
+    "status": {
+      "on": "启用",
+      "off": "停用"
+    },
+    "provider": {
+      "wecom": "企业微信",
+      "wechat_mp": "微信公众号",
+      "dingtalk": "钉钉",
+      "feishu": "飞书"
+    },
+    "field": {
+      "name": "名称",
+      "provider": "类型",
+      "appId": "AppID",
+      "agentId": "AgentID",
+      "secret": "Secret",
+      "token": "Token",
+      "encodingAesKey": "EncodingAESKey",
+      "aesKey": "AESKey",
+      "config": "扩展配置 (JSON)",
+      "enabled": "启用",
+      "callbackUrl": "回调地址"
+    },
+    "hint": {
+      "secret": "加密存储；留空或保持 ******** 表示不修改",
+      "aesKey": "飞书 Encrypt Key 等（可选）",
+      "config": "JSON 对象，例如 {\"kbIds\": []}"
+    },
+    "validation": {
+      "nameRequired": "名称不能为空",
+      "configInvalid": "扩展配置不是合法的 JSON 对象",
+      "appIdRequired": "请填写应用 ID"
+    },
+    "binding": {
+      "add": "新增绑定",
+      "edit": "编辑绑定",
+      "appId": "应用 ID",
+      "appName": "应用",
+      "appIdPlaceholder": "biz_rag_app 的 ID",
+      "appIdHint": "填问答应用（ragapp）的 ID",
+      "empty": "暂无绑定"
+    },
+    "message": {
+      "direction": "方向",
+      "externalUser": "外部用户",
+      "content": "内容",
+      "status": "状态",
+      "empty": "暂无消息",
+      "allDirections": "全部方向",
+      "dir": {
+        "in": "入站",
+        "out": "出站"
+      }
+    }
+  }
+}

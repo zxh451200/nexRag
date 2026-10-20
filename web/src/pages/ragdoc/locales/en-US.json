@@ -1,0 +1,143 @@
+{
+  "ragdoc": {
+    "menu": "Documents",
+    "description": "Upload documents, track parsing progress, inspect chunks",
+    "searchPlaceholder": "Search title",
+    "empty": "No document yet",
+    "tabs": {
+      "documents": "Documents",
+      "tags": "Tags",
+      "qa": "QA pairs",
+      "annotations": "Annotations",
+      "sources": "Sources"
+    },
+    "action": {
+      "add": "Upload document",
+      "edit": "Edit document",
+      "refresh": "Refresh status",
+      "refreshSuccess": "Status refreshed",
+      "refreshFailed": "Refresh failed",
+      "chunks": "View chunks",
+      "autoTag": "Auto tag",
+      "autoTagSuccess": "Added {{num}} tag(s): {{tags}}",
+      "autoTagNone": "No new tag found",
+      "autoTagFailed": "Auto tagging failed",
+      "autoTagBatchSuccess": "Added {{num}} tag(s) for {{docs}} document(s)"
+    },
+    "status": {
+      "pending": "Pending",
+      "running": "Parsing",
+      "done": "Done",
+      "failed": "Failed"
+    },
+    "chunks": {
+      "title": "Chunks",
+      "empty": "No chunk yet"
+    },
+    "field": {
+      "kbId": "Knowledge base",
+      "kbIdPlaceholder": "Select a knowledge base",
+      "title": "Title",
+      "file": "File",
+      "fileHint": "PDF / Word / Excel / Markdown / plain text, parsed by the engine",
+      "filename": "Filename",
+      "size": "Size",
+      "chunkCount": "Chunks",
+      "status": "Status",
+      "expireAt": "Valid until",
+      "expired": "Expired",
+      "enabled": "Enabled"
+    },
+    "expire": {
+      "all": "All",
+      "expired": "Expired",
+      "fresh": "Valid",
+      "none": "Never expires"
+    },
+    "tag": {
+      "document": "Document",
+      "documentPlaceholder": "Select a document",
+      "tag": "Tag",
+      "add": "Add tag",
+      "addPlaceholder": "Enter a tag",
+      "empty": "No tag for this document",
+      "selectHint": "Select a document first"
+    },
+    "qa": {
+      "action": {
+        "add": "New QA pair",
+        "edit": "Edit QA pair"
+      },
+      "searchPlaceholder": "Search question",
+      "empty": "No QA pair yet",
+      "field": {
+        "question": "Question",
+        "answer": "Answer",
+        "sourceDocId": "Source document ID"
+      }
+    },
+    "annotation": {
+      "action": {
+        "add": "New annotation",
+        "edit": "Edit annotation"
+      },
+      "searchPlaceholder": "Search question",
+      "empty": "No annotation yet",
+      "field": {
+        "question": "Question",
+        "answer": "Original answer",
+        "corrected": "Corrected answer",
+        "status": "Status",
+        "messageId": "Message ID"
+      }
+    },
+    "annotationStatus": {
+      "all": "All statuses",
+      "pending": "Pending",
+      "done": "Done"
+    },
+    "syncSource": {
+      "action": {
+        "add": "New source",
+        "edit": "Edit source",
+        "run": "Sync now",
+        "runSuccess": "Sync triggered"
+      },
+      "searchPlaceholder": "Search source name",
+      "empty": "No source yet",
+      "field": {
+        "kind": "Kind",
+        "name": "Name",
+        "config": "Config (JSON)",
+        "configHint": "Values are secrets, stored encrypted and always masked as ******** on read",
+        "lastSyncAt": "Last sync"
+      },
+      "status": {
+        "idle": "Idle",
+        "running": "Running",
+        "error": "Error"
+      }
+    },
+    "syncKind": {
+      "confluence": "Confluence",
+      "notion": "Notion",
+      "sharepoint": "SharePoint",
+      "feishu": "Feishu",
+      "dingtalk": "DingTalk",
+      "gdrive": "Google Drive",
+      "s3": "S3",
+      "web": "Web",
+      "db": "Database",
+      "jira": "Jira",
+      "gitlab": "GitLab"
+    },
+    "validation": {
+      "titleRequired": "Title is required",
+      "kbRequired": "Knowledge base is required",
+      "fileRequired": "Please choose a file",
+      "questionRequired": "Question is required",
+      "nameRequired": "Name is required",
+      "configInvalid": "Config must be a valid JSON object"
+    }
+  }
+}

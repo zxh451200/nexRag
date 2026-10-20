@@ -1,0 +1,58 @@
+{
+  "ragmodel": {
+    "menu": "Models & Engine",
+    "description": "Manage LLM / embedding / rerank providers and RAG engine config",
+    "searchPlaceholder": "Search model name",
+    "empty": "No model config yet",
+    "tabs": {
+      "models": "Models & Engine",
+      "embedding": "Embedding profiles"
+    },
+    "action": {
+      "add": "New model",
+      "edit": "Edit model"
+    },
+    "status": {
+      "on": "Enabled",
+      "off": "Disabled"
+    },
+    "kind": {
+      "llm": "LLM",
+      "embedding": "Embedding",
+      "rerank": "Rerank",
+      "asr": "Speech-to-text",
+      "tts": "Text-to-speech",
+      "ocr": "OCR",
+      "engine": "RAG engine"
+    },
+    "field": {
+      "kind": "Kind",
+      "name": "Name",
+      "provider": "Provider",
+      "baseUrl": "Base URL",
+      "model": "Model",
+      "apiKey": "API Key",
+      "dimension": "Dimension",
+      "enabled": "Enabled",
+      "isDefault": "Default"
+    },
+    "profile": {
+      "add": "New embedding profile",
+      "edit": "Edit embedding profile",
+      "empty": "No embedding profiles yet",
+      "apiKeyKeep": "Leave blank to keep unchanged"
+    },
+    "test": {
+      "action": "Test",
+      "success": "Connectivity OK",
+      "failed": "Connectivity test failed",
+      "configIncomplete": "Incomplete config: base URL or model is empty",
+      "upstream": "Upstream unavailable",
+      "timeout": "Timed out",
+      "unsupported": "Connectivity testing is not supported for this kind yet"
+    },
+    "validation": {
+      "nameRequired": "Name is required"
+    }
+  }
+}

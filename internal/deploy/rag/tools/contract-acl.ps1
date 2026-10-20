@@ -217,7 +217,7 @@ finally {
   Write-Host "[4] 清理与复查" -ForegroundColor Cyan
   try {
     if ($kbId) {
-      # 先删成员：KB 软删除后成员行会残留并污染后续运行的「全开放」基线
+      # 先删成员：删库不会级联删成员行（表无外键 / 无钩子），残留会污染后续运行的「全开放」基线
       foreach ($mid in $memberIds) { try { Del-W ("/ragkbs/" + $kbId + "/members/" + $mid) $H | Out-Null } catch {} }
       try {
         $mw = Get-W ("/ragkbs/" + $kbId + "/members") $H

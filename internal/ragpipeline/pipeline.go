@@ -21,6 +21,7 @@ import (
 
 	"nextrag--git/internal/modules/ragkb"
 	"nextrag--git/internal/modules/ragmodel"
+	"nextrag--git/internal/ragdoclive"
 	"nextrag--git/internal/ragengine"
 	"nextrag--git/internal/ragllm"
 	"nextrag--git/internal/ragtext"
@@ -141,7 +142,7 @@ func Stream(ctx context.Context, d Deps, req Request, onDelta func(string) error
 			return nil, eerr
 		}
 		if eng != nil {
-			citations, err = retrieveFused(ctx, eng, datasets, u, req)
+			citations, err = retrieveFused(ctx, d.DB, eng, datasets, u, req)
 			if err != nil {
 				return nil, err
 			}
@@ -246,7 +247,7 @@ func emitAnswer(a *Answer, onDelta func(string) error) (*Answer, error) {
 // retrieveFused 对 SearchQueries() 逐条检索，按分块 id 去重、保留最高分，再按分数降序融合。
 // 这是「关键词 + 向量混合检索」在控制面侧的多查询融合（引擎内部融合见 ragengine）；
 // 单查询时行为与原先的单次检索一致，结果数量上限仍为 TopK。
-func retrieveFused(ctx context.Context, eng ragengine.Engine, datasets []string, u Understanding, req Request) ([]Citation, error) {
+func retrieveFused(ctx context.Context, db *gorm.DB, eng ragengine.Engine, datasets []string, u Understanding, req Request) ([]Citation, error) {
 	queries := u.SearchQueries()
 	if len(queries) == 0 {
 		queries = []string{u.Rewritten}
@@ -292,6 +293,27 @@ func retrieveFused(ctx context.Context, eng ragengine.Engine, datasets []string,
 		}
 		return out[i].ChunkID < out[j].ChunkID
 	})
+	// 过期文档不再参与问答（文档有效期 / 过期下架闭环）。
+	if len(out) > 0 {
+		ids := make([]string, 0, len(out))
+		for _, c := range out {
+			ids = append(ids, c.DocumentID)
+		}
+		expired, xerr := ragdoclive.ExpiredEngineDocIDs(ctx, db, ids)
+		if xerr != nil {
+			return nil, xerr
+		}
+		if len(expired) > 0 {
+			kept := make([]Citation, 0, len(out))
+			for _, c := range out {
+				if _, bad := expired[c.DocumentID]; bad {
+					continue
+				}
+				kept = append(kept, c)
+			}
+			out = kept
+		}
+	}
 	if len(out) > topK {
 		out = out[:topK]
 	}

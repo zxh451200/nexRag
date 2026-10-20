@@ -7,6 +7,7 @@ import (
 
 	"nextrag--git/internal/modules/ragkb"
 	"nextrag--git/internal/modules/ragmodel"
+	"nextrag--git/internal/ragdoclive"
 	"nextrag--git/internal/ragengine"
 	"nextrag--git/internal/ragllm"
 	"nextrag--git/pkg/idgen"
@@ -139,6 +140,10 @@ func handleRetrieval(ctx context.Context, e *executor, n *GraphNode, _ []any, va
 		Similarity: asFloat(n.Data["similarity"]), Rerank: asBool(n.Data["rerank"]),
 	})
 	if err != nil {
+		return nil, err
+	}
+	// 过期文档不再命中（文档有效期 / 过期下架闭环）。
+	if res.Chunks, err = ragdoclive.FilterChunks(ctx, e.deps.DB, res.Chunks); err != nil {
 		return nil, err
 	}
 	chunks := make([]any, 0, len(res.Chunks))

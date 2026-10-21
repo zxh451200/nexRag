@@ -14,8 +14,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
+	"sync"
 
 	"gorm.io/gorm"
 
@@ -47,6 +49,8 @@ type Request struct {
 	// 以下为本轮新增的可选质量门阈值，<=0 时用默认值（见 defaultConfidenceFloor / defaultFaithfulnessFloor）。
 	ConfidenceThreshold   float64
 	FaithfulnessThreshold float64
+	// Agentic 开启「迭代检索」：首轮置信度不足时，用 LLM 改写问句再检索一轮并融合（默认由 NEXRAG_AGENTIC_RETRIEVAL 决定）。
+	Agentic bool
 }
 
 // 回答模式：llm=大模型生成；extractive=未接模型 / 忠实度不足时依据库内容直接摘录；
@@ -71,6 +75,49 @@ const (
 	confidenceChunks = 3
 	defaultTopK      = 6
 )
+
+// Agentic 迭代检索参数（默认关：NEXRAG_AGENTIC_RETRIEVAL=1 或 Request.Agentic 开启）。
+const (
+	agenticMaxRounds      = 2   // 首轮之外最多再检索 2 轮
+	agenticSatisfiedFloor = 0.5 // 首轮置信度 ≥ 该值即认为足够，不再迭代
+	agenticMaxQueries     = 2   // 每轮最多改写出的查询条数
+	agenticSnippetRunes   = 400 // 反馈给 LLM 的每个片段最长字符数
+)
+
+// envDefaults 读取全局检索开关（只读一次）：NEXRAG_GRAPHRAG / NEXRAG_AGENTIC_RETRIEVAL。
+var (
+	envDefaultsOnce sync.Once
+	envGraphRAGOn   bool
+	envAgenticOn    bool
+)
+
+func envDefaults() (bool, bool) {
+	envDefaultsOnce.Do(func() {
+		envGraphRAGOn = envTrue(os.Getenv("NEXRAG_GRAPHRAG"))
+		envAgenticOn = envTrue(os.Getenv("NEXRAG_AGENTIC_RETRIEVAL"))
+	})
+	return envGraphRAGOn, envAgenticOn
+}
+
+func envTrue(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
+}
+
+// applyEnvDefaults 把全局开关应用到未显式指定的请求（显式传入的 true 保持不变）。
+func applyEnvDefaults(graphRAG, agentic bool) (bool, bool) {
+	g, a := envDefaults()
+	if !graphRAG {
+		graphRAG = g
+	}
+	if !agentic {
+		agentic = a
+	}
+	return graphRAG, agentic
+}
 
 // smalltalkText 是闲聊（问候 / 感谢 / 告别）的一律回应：不做检索。
 const smalltalkText = "你好！我是企业知识库助手，请直接把要查询的业务问题告诉我，我会基于知识库内容作答。"
@@ -117,6 +164,7 @@ func Stream(ctx context.Context, d Deps, req Request, onDelta func(string) error
 		return nil, ragllm.ErrBadInput
 	}
 
+	req.GraphRAG, req.Agentic = applyEnvDefaults(req.GraphRAG, req.Agentic)
 	u := Understand(question, req.History)
 	switch u.Intent {
 	case IntentSmalltalk:
@@ -145,6 +193,12 @@ func Stream(ctx context.Context, d Deps, req Request, onDelta func(string) error
 			citations, err = retrieveFused(ctx, d.DB, eng, datasets, u, req)
 			if err != nil {
 				return nil, err
+			}
+			// Agentic 迭代检索：首轮置信度不足时用 LLM 改写问句再检索、融合（无 LLM 时自动跳过）。
+			if req.Agentic {
+				if cfg, cerr := models.LLMConfig(ctx); cerr == nil && cfg.Enabled() {
+					citations = agenticAugment(ctx, d.DB, eng, datasets, u.Rewritten, citations, req, ragllm.New(cfg))
+				}
 			}
 		}
 	}
@@ -252,6 +306,12 @@ func retrieveFused(ctx context.Context, db *gorm.DB, eng ragengine.Engine, datas
 	if len(queries) == 0 {
 		queries = []string{u.Rewritten}
 	}
+	return retrieveQueries(ctx, db, eng, datasets, queries, req)
+}
+
+// retrieveQueries 对 queries 逐条检索，按分块 id 去重、保留最高分，按分数降序融合，
+// 再剔除过期文档、截断到 TopK。供首轮融合检索与 Agentic 迭代检索复用。
+func retrieveQueries(ctx context.Context, db *gorm.DB, eng ragengine.Engine, datasets, queries []string, req Request) ([]Citation, error) {
 	topK := req.TopK
 	if topK <= 0 {
 		topK = defaultTopK
@@ -318,6 +378,137 @@ func retrieveFused(ctx context.Context, db *gorm.DB, eng ragengine.Engine, datas
 		out = out[:topK]
 	}
 	return out, nil
+}
+
+// mergeCitationLists 融合两组引用：按 ChunkID 去重保留最高分，按分数降序（同分按 ID 升序），截断到 topK。
+func mergeCitationLists(a, b []Citation, topK int) []Citation {
+	if topK <= 0 {
+		topK = defaultTopK
+	}
+	merged := make(map[string]Citation, len(a)+len(b))
+	order := make([]string, 0, len(a)+len(b))
+	add := func(c Citation) {
+		if c.ChunkID == "" {
+			return
+		}
+		if cur, ok := merged[c.ChunkID]; ok {
+			if c.Score > cur.Score {
+				cur.Score = c.Score
+				merged[c.ChunkID] = cur
+			}
+			return
+		}
+		merged[c.ChunkID] = c
+		order = append(order, c.ChunkID)
+	}
+	for _, c := range a {
+		add(c)
+	}
+	for _, c := range b {
+		add(c)
+	}
+	out := make([]Citation, 0, len(order))
+	for _, id := range order {
+		out = append(out, merged[id])
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Score != out[j].Score {
+			return out[i].Score > out[j].Score
+		}
+		return out[i].ChunkID < out[j].ChunkID
+	})
+	if len(out) > topK {
+		out = out[:topK]
+	}
+	return out
+}
+
+// agenticAugment 是「Agentic 迭代检索」：首轮置信度不足时，用 LLM 把问题改写成更贴库的检索问句，
+// 再检索一轮并融合结果、复算置信度，最多 agenticMaxRounds 轮；达标或没有新增证据即停止。
+// LLM 不可用 / 改写失败 / 检索失败都如实保留既有引用（不抛错、不劣化）。
+func agenticAugment(ctx context.Context, db *gorm.DB, eng ragengine.Engine, datasets []string, question string, cites []Citation, req Request, client *ragllm.Client) []Citation {
+	if client == nil {
+		return cites
+	}
+	topK := req.TopK
+	if topK <= 0 {
+		topK = defaultTopK
+	}
+	best := Confidence(question, cites)
+	for round := 0; round < agenticMaxRounds && best < agenticSatisfiedFloor; round++ {
+		queries, qerr := agenticRefineQueries(ctx, client, question, cites)
+		if qerr != nil || len(queries) == 0 {
+			return cites
+		}
+		extra, xerr := retrieveQueries(ctx, db, eng, datasets, queries, req)
+		if xerr != nil {
+			return cites
+		}
+		next := mergeCitationLists(cites, extra, topK)
+		if len(next) <= len(cites) {
+			if c := Confidence(question, next); c <= best {
+				return cites // 无新增证据 / 置信度未改善：停止迭代
+			}
+		}
+		cites = next
+		best = Confidence(question, cites)
+	}
+	return cites
+}
+
+// agenticRefineQueries 让 LLM 依据问题与已检片段产出最多 agenticMaxQueries 条改写检索查询。
+func agenticRefineQueries(ctx context.Context, client *ragllm.Client, question string, cites []Citation) ([]string, error) {
+	var b strings.Builder
+	b.WriteString("用户问题：" + question + "\n\n")
+	if len(cites) > 0 {
+		b.WriteString("已检索到的片段（可能不充分，仅供你判断还缺什么）：\n")
+		for i, c := range cites {
+			if i >= 3 {
+				break
+			}
+			b.WriteString("- " + clipRunes(strings.TrimSpace(c.Content), agenticSnippetRunes) + "\n")
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("请把上面的用户问题改写成最多 2 条更适合在企业知识库中做语义检索的中文查询，逐行输出查询本体，不要序号、不要解释、不要引号。若信息已足够，输出空行。")
+	out, err := client.Chat(ctx, []ragllm.Message{
+		{Role: "system", Content: "你是检索查询改写助手，只输出检索查询。"},
+		{Role: "user", Content: b.String()},
+	}, ragllm.ChatOptions{MaxTokens: 128})
+	if err != nil {
+		return nil, err
+	}
+	return parseRefinedQueries(out, question), nil
+}
+
+// parseRefinedQueries 解析 LLM 改写的查询：逐行清洗（去序号 / 引号 / 空白）、去重、剔除与原问句相同者、最多 2 条。
+func parseRefinedQueries(raw, question string) []string {
+	seen := map[string]bool{strings.TrimSpace(question): true}
+	out := make([]string, 0, agenticMaxQueries)
+	for _, line := range strings.Split(raw, "\n") {
+		q := strings.TrimSpace(line)
+		q = strings.TrimLeft(q, "-*0123456789.、)）]】 ")
+		q = strings.Trim(q, "\"'“”‘’ 　")
+		q = strings.TrimSpace(q)
+		if len([]rune(q)) < 2 || seen[q] {
+			continue
+		}
+		seen[q] = true
+		out = append(out, q)
+		if len(out) >= agenticMaxQueries {
+			break
+		}
+	}
+	return out
+}
+
+// clipRunes 截断到最多 n 个字符（rune）。
+func clipRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n])
 }
 
 // Confidence 估算回答置信度：问题（改写后问句）在 Top 分块上的字符二元组覆盖率（0..1）。

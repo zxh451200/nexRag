@@ -13,7 +13,7 @@ import (
 // 应用模式。
 const (
 	ModeSimple   = "simple"   // 简易视图：直接选知识库问答（走 ragpipeline）
-	ModeWorkflow = "workflow" // 工作流编排：workflow_id 关联编排（预留）
+	ModeWorkflow = "workflow" // 工作流编排：workflow_id 关联 ragorch DAG（已实现，见 ragapp service）
 )
 
 // 发布渠道。

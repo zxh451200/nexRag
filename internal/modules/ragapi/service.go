@@ -127,6 +127,25 @@ func (s *Service) UpdateKey(ctx context.Context, id idgen.ID, f KeyForm) (*KeyVi
 	return &v, nil
 }
 
+// RotateKey 轮换明文 key：重新生成明文与哈希（旧 key 立即失效，鉴权走 sha256 命中），
+// 保留名称/作用域/配额/有效期等元数据；明文仅本次返回一次，与 CreateKey 响应形态一致。
+func (s *Service) RotateKey(ctx context.Context, id idgen.ID) (*KeyCreated, error) {
+	m, err := s.get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	plain, err := newAPIKey()
+	if err != nil {
+		return nil, err
+	}
+	m.KeyPrefix = keyPrefixOf(plain)
+	m.KeyHash = sha256hex(plain)
+	if err := s.db.WithContext(ctx).Save(m).Error; err != nil {
+		return nil, err
+	}
+	return &KeyCreated{KeyView: keyView(m), Key: plain}, nil
+}
+
 // DeleteKey 删除。
 func (s *Service) DeleteKey(ctx context.Context, ids []idgen.ID) error {
 	return s.db.WithContext(ctx).Where("id IN ?", ids64(ids)).Delete(&APIKey{}).Error

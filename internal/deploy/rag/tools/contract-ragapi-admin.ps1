@@ -85,6 +85,21 @@ try {
   if ($keyBPlain -like "sk-*" -and $keyBPlain -ne $keyAPlain) { Ok "create key B 明文 sk- 开头且与 A 不同" }
   else { Bad "key B 明文应与 A 不同且 sk- 开头" ("B=" + $keyBPlain + " A=" + $keyAPlain) }
 
+  # 轮换 key B：返回新明文（sk- 开头、与旧不同、id 不变），旧明文对外立即失效（401），元数据保留。
+  $rot = Post-Json ("/ragapis/keys/" + $keyBId + "/rotate") @{}
+  $keyBNew = $rot.data.key
+  if ($keyBNew -like "sk-*" -and $keyBNew -ne $keyBPlain -and $rot.data.id -eq $keyBId) { Ok "rotate key B 返回新明文且与旧不同（id 不变）" }
+  else { Bad "rotate key B" ($rot | ConvertTo-Json -Depth 8 -Compress) }
+
+  $oldB = Post-Raw "/v1/chat/completions" @{ model = "x"; messages = @(@{ role = "user"; content = "hi" }) } @{ Authorization = "Bearer " + $keyBPlain }
+  $s = StatusOf $oldB
+  if ($s -eq 401) { Ok "轮换后旧 key B 调 /v1 被拒 401" } else { Bad "轮换后旧 key 应 401" ("status=" + $s + " body=" + $oldB.Content) }
+
+  $gRot = Get-Json "/ragapis/keys/$keyBId"
+  $expPrefix = $keyBNew.Substring(0, [Math]::Min(8, $keyBNew.Length))
+  if ($gRot.data.keyPrefix -eq $expPrefix -and $gRot.data.enabled -eq $true) { Ok "rotate 后 GET key B keyPrefix 为新明文前缀" }
+  else { Bad "rotate 后 GET key B keyPrefix" ($gRot | ConvertTo-Json -Depth 8 -Compress) }
+
   $null = Del-Raw "/ragapis/keys/$keyAId"
   $s = StatusOf (Get-Raw "/ragapis/keys/$keyAId")
   if ($s -eq 404) { Ok "DELETE key A 后 GET A 404" } else { Bad "删除 A 后 GET 期望 404" ("status=" + $s) }

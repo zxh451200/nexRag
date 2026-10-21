@@ -26,7 +26,8 @@
       "dailyRequests": "Daily requests"
     },
     "key": {
-      "action": { "add": "New API key", "edit": "Edit API key" },
+      "action": { "add": "New API key", "edit": "Edit API key", "rotate": "Rotate" },
+      "rotateConfirm": "The old key stops working immediately after rotation and callers must be updated. Rotate now?",
       "createdTitle": "API key created",
       "createdHint": "Copy and store it now — the plaintext is shown only once."
     },

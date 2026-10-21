@@ -107,6 +107,14 @@ func (h *Handler) UpdateKey(c *gin.Context) {
 	}
 }
 
+// RotateKey POST /ragapis/keys/:id/rotate：轮换明文 key（旧 key 立即失效），响应里返回一次新明文。
+func (h *Handler) RotateKey(c *gin.Context) {
+	if id, ok := paramID(c); ok {
+		v, err := h.svc.RotateKey(c.Request.Context(), id)
+		respond(c, v, err)
+	}
+}
+
 // DeleteKey DELETE /ragapis/keys/:id
 func (h *Handler) DeleteKey(c *gin.Context) {
 	if id, ok := paramID(c); ok {

@@ -44,6 +44,7 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 	r.GET("/ragapis/keys/:id", core.Perm("ragapi:list"), h.GetKey)
 	r.POST("/ragapis/keys", core.Perm("ragapi:edit"), audit("ragapi", "create"), h.CreateKey)
 	r.PUT("/ragapis/keys/:id", core.Perm("ragapi:edit"), audit("ragapi", "update"), h.UpdateKey)
+	r.POST("/ragapis/keys/:id/rotate", core.Perm("ragapi:edit"), audit("ragapi", "rotate"), h.RotateKey)
 	r.DELETE("/ragapis/keys/:id", core.Perm("ragapi:delete"), audit("ragapi", "delete"), h.DeleteKey)
 	r.DELETE("/ragapis/keys", core.Perm("ragapi:delete"), audit("ragapi", "delete"), h.DeleteKeys)
 

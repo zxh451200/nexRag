@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Copy, KeyRound, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Copy, KeyRound, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Can } from '@/framework/auth/Can'
@@ -14,7 +14,7 @@ import { Input } from '@/framework/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/framework/ui/tabs'
 import { ApikeyFormDialog } from './ApikeyFormDialog'
 import { QuotaFormDialog } from './QuotaFormDialog'
-import { useDeleteKeys, useDeleteQuota, useKeyList, useQuotaList, useUsage, type ApiKeyRow, type KeyQuery, type Quota, type QuotaQuery } from './api'
+import { useDeleteKeys, useDeleteQuota, useKeyList, useQuotaList, useRotateKey, useUsage, type ApiKeyRow, type KeyQuery, type Quota, type QuotaQuery } from './api'
 
 function KeysTab() {
   const { t } = useTranslation()
@@ -25,6 +25,7 @@ function KeysTab() {
   const [pageSize, setPageSize] = useState(10)
   const { data, isLoading } = useKeyList({ ...filters, page, pageSize })
   const remove = useDeleteKeys()
+  const rotate = useRotateKey()
   const [selected, setSelected] = useState<string[]>([])
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<ApiKeyRow | null>(null)
@@ -41,6 +42,17 @@ function KeysTab() {
       await remove.mutateAsync(ids)
       setSelected((s) => s.filter((x) => !ids.includes(x)))
       toast.success(t('common.operateSuccess'))
+    } catch {
+      toast.error(t('common.operateFailed'))
+    }
+  }
+
+  const onRotate = async (row: ApiKeyRow) => {
+    if (!(await confirm({ destructive: true, description: t('ragapi.key.rotateConfirm') }))) return
+    try {
+      const res = await rotate.mutateAsync(row.id)
+      toast.success(t('common.operateSuccess'))
+      if (res.key) setCreatedKey(res.key)
     } catch {
       toast.error(t('common.operateFailed'))
     }
@@ -103,6 +115,11 @@ function KeysTab() {
             <Can perm="ragapi:edit">
               <Button variant="ghost" size="icon" aria-label={t('common.edit')} onClick={() => openForm(r)}>
                 <Pencil aria-hidden="true" />
+              </Button>
+            </Can>
+            <Can perm="ragapi:edit">
+              <Button variant="ghost" size="icon" aria-label={t('ragapi.key.action.rotate')} onClick={() => onRotate(r)}>
+                <RefreshCw aria-hidden="true" />
               </Button>
             </Can>
             <Can perm="ragapi:delete">

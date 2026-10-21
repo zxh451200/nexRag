@@ -95,6 +95,14 @@ export function useSaveKey() {
   })
 }
 
+export function useRotateKey() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api.post<ApiKeyCreated>(`/ragapis/keys/${id}/rotate`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEYS }),
+  })
+}
+
 export function useDeleteKeys() {
   const qc = useQueryClient()
   return useMutation({

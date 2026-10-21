@@ -26,7 +26,8 @@
       "dailyRequests": "每日请求数"
     },
     "key": {
-      "action": { "add": "新建 API Key", "edit": "编辑 API Key" },
+      "action": { "add": "新建 API Key", "edit": "编辑 API Key", "rotate": "轮换" },
+      "rotateConfirm": "轮换后旧 Key 立即失效，正在使用的一方需同步更新。确认轮换？",
       "createdTitle": "API Key 已创建",
       "createdHint": "请立即复制并妥善保存，明文仅显示这一次。"
     },

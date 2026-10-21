@@ -118,6 +118,14 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 	// 演示 / 样板数据（幂等种子）
 	r.POST("/ragops/demo/seed", core.Perm("ragops:edit"), audit("seed"), h.SeedDemo)
 
+	// 面板化运维：备份 / 恢复 / 重建索引 / 清缓存 / 运维状态
+	r.GET("/ragops/maintenance/status", core.Perm("ragops:list"), h.MaintenanceStatus)
+	r.GET("/ragops/maintenance/backups", core.Perm("ragops:list"), h.MaintenanceBackups)
+	r.POST("/ragops/maintenance/cache/clear", core.Perm("ragops:edit"), audit("maintenance", "cache-clear"), h.MaintenanceCacheClear)
+	r.POST("/ragops/maintenance/reindex", core.Perm("ragops:edit"), audit("maintenance", "reindex"), h.MaintenanceReindex)
+	r.POST("/ragops/maintenance/backup", core.Perm("ragops:edit"), audit("maintenance", "backup"), h.MaintenanceBackup)
+	r.POST("/ragops/maintenance/restore", core.Perm("ragops:edit"), audit("maintenance", "restore"), h.MaintenanceRestore)
+
 	// 可选定时触发：仅当 NEXRAG_SELFHEAL_INTERVAL_SEC > 0 时启动，随进程优雅退出。
 	svc.startSelfHealTicker(d)
 }

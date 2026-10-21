@@ -29,7 +29,7 @@ if ($login.Status -ne 200) { throw "登录失败: " + $login.Raw }
 $H = @{ Authorization = "Bearer " + $login.Json.data.accessToken }
 Ok "login"
 
-$created = @{ workflows = @(); tools = @() }
+$created = @{ workflows = @(); tools = @(); kbs = @(); docs = @() }
 try {
   # --- 子流程：start -> end ---
   $subGraph = @{ nodes = @(
@@ -88,11 +88,76 @@ try {
   if ($tlNode -and $tlNode.status -eq "success") { Ok "tool 节点 status=success" } else { Bad "tool 节点状态" ($tlNode.status + " " + $tlNode.error) }
   $sfNode = @($run.Json.data.nodes | Where-Object { $_.nodeId -eq "sf" })[0]
   if ($sfNode -and $sfNode.status -eq "success") { Ok "subflow 节点 status=success" } else { Bad "subflow 节点状态" ($sfNode.status + " " + $sfNode.error) }
+  # ===== [出口③ ragorch] knowledge-retrieval 节点独立出口（交付文档 §5 覆盖缺口）=====
+  # 三处检索出口（ragkb.Retrieve / ragpipeline.retrieveFused / ragorch 知识检索节点）共用 ragdoclive，
+  # 这里独立断言 ragorch 这一出口：命中（含唯一令牌）、过期过滤、知识库不存在 -> 空命中且非 500。
+  Write-Host "[4] 出口③ ragorch 知识检索节点" -ForegroundColor Cyan
+  $tok3 = "nexdagtok" + (Get-Date -Format "MMddHHmmss")
+  $kb3 = Req POST "$Api/ragkbs" @{ name = ("cd-kr-kb-" + $tok3); description = "exit3 ragorch" } $H
+  if ($kb3.Status -ne 200 -or -not $kb3.Json.data.id) { throw ("建出口③ KB 失败: " + $kb3.Raw) }
+  $kb3Id = [string]$kb3.Json.data.id; $created.kbs += $kb3Id
+  $doc3Text = "nexRag 出口③ 契约文档。唯一令牌 " + $tok3 + " 用于验证工作流 knowledge-retrieval 节点的检索命中与过期过滤。"
+  $doc3B64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($doc3Text))
+  $doc3 = Req POST "$Api/ragdocs" @{ kbId = $kb3Id; title = ("cd-kr-doc-" + $tok3); filename = "kr.txt"; contentType = "text/plain"; content = $doc3B64 } $H
+  if ($doc3.Status -ne 200 -or $doc3.Json.data.status -ne "done") { throw ("出口③ 上传失败: " + $doc3.Raw) }
+  $doc3Id = [string]$doc3.Json.data.id; $created.docs += $doc3Id
+  Ok ("出口③ KB/Doc 就绪 (kb=" + $kb3Id + " doc=" + $doc3Id + " chunk=" + $doc3.Json.data.chunkCount + ")")
+
+  $krGraph = @{ nodes = @(
+      @{ id = "s";  type = "start"; data = @{} },
+      @{ id = "kr"; type = "knowledge-retrieval"; data = @{ kbIds = @($kb3Id); query = "{{question}}"; topK = 5 } },
+      @{ id = "e";  type = "end"; data = @{ output = "{{kr.output}}" } }
+    ); edges = @(
+      @{ id = "1"; source = "s"; target = "kr" },
+      @{ id = "2"; source = "kr"; target = "e" }
+    ) }
+  $krWf = Req POST "$Api/ragorches/workflows" @{ name = "cd-kr"; graph = $krGraph; enabled = $true } $H
+  if ($krWf.Status -ne 200 -or -not $krWf.Json.data.id) { throw ("建出口③ 工作流失败: " + $krWf.Raw) }
+  $krWfId = [string]$krWf.Json.data.id; $created.workflows += $krWfId
+
+  $krRun = Req POST "$Api/ragorches/workflows/$krWfId/run" @{ inputs = @{ question = $tok3 } } $H
+  if ($krRun.Status -ne 200) { throw ("出口③ 运行失败: " + $krRun.Raw) }
+  if ($krRun.Json.data.status -eq "success") { Ok "[出口③ ragorch] 运行 status=success" } else { Bad "[出口③ ragorch] 运行状态" ($krRun.Json.data.status + " " + $krRun.Json.data.error) }
+  $krNode = @($krRun.Json.data.nodes | Where-Object { $_.nodeId -eq "kr" })[0]
+  if ($krNode -and $krNode.status -eq "success") { Ok "[出口③ ragorch] 检索节点 status=success" } else { Bad "[出口③ ragorch] 检索节点状态" ([string]$krNode.status + " " + [string]$krNode.error) }
+  $krChunks = @($krNode.output.chunks | Where-Object { $null -ne $_ })
+  if ($krChunks.Count -ge 1) { Ok ("[出口③ ragorch] 检索节点命中 " + $krChunks.Count + " 段") } else { Bad "[出口③ ragorch] 检索节点应命中" ($krNode.output | ConvertTo-Json -Compress) }
+  $krTokHit = @($krChunks | Where-Object { $_.content -and $_.content.Contains($tok3) }).Count
+  if ($krTokHit -ge 1) { Ok "[出口③ ragorch] 检索节点输出含唯一令牌" } else { Bad "[出口③ ragorch] 检索节点输出应含唯一令牌" ("tokenHits=" + $krTokHit) }
+  $krAns = [string]$krRun.Json.data.outputs.answer
+  if ($krAns -and $krAns.Contains($tok3)) { Ok "[出口③ ragorch] 终答案含唯一令牌（节点输出已贯通 end）" } else { Bad "[出口③ ragorch] 终答案应含唯一令牌" $krAns }
+
+  $pe3 = Req PUT "$Api/ragdocs/$doc3Id" @{ kbId = $kb3Id; title = ("cd-kr-doc-" + $tok3); expireAt = "2000-01-01 00:00:00" } $H
+  if ($pe3.Status -eq 200) { Ok "[出口③ ragorch] PUT expireAt=过去" } else { Bad "[出口③ ragorch] PUT expireAt" ($pe3.Status.ToString() + " " + $pe3.Raw) }
+  $krRun2 = Req POST "$Api/ragorches/workflows/$krWfId/run" @{ inputs = @{ question = $tok3 } } $H
+  $krNode2 = @($krRun2.Json.data.nodes | Where-Object { $_.nodeId -eq "kr" })[0]
+  $krChunks2 = @($krNode2.output.chunks | Where-Object { $null -ne $_ })
+  if ([int]$krRun2.Status -eq 200 -and $krRun2.Json.data.status -eq "success" -and $krChunks2.Count -eq 0) { Ok "[出口③ ragorch] 过期文档再检索 0 命中（ragdoclive 在 ragorch 出口生效）" }
+  else { Bad "[出口③ ragorch] 过期后应 0 命中" ("status=" + $krRun2.Status + " run=" + $krRun2.Json.data.status + " hits=" + $krChunks2.Count) }
+
+  $krEmptyGraph = @{ nodes = @(
+      @{ id = "s";  type = "start"; data = @{} },
+      @{ id = "kr"; type = "knowledge-retrieval"; data = @{ kbIds = @("999999999999999999"); query = "{{question}}"; topK = 5 } },
+      @{ id = "e";  type = "end"; data = @{ output = "{{kr.output}}" } }
+    ); edges = @(
+      @{ id = "1"; source = "s"; target = "kr" },
+      @{ id = "2"; source = "kr"; target = "e" }
+    ) }
+  $krE = Req POST "$Api/ragorches/workflows" @{ name = "cd-kr-empty"; graph = $krEmptyGraph; enabled = $true } $H
+  if ($krE.Status -ne 200 -or -not $krE.Json.data.id) { throw ("建出口③ 空库工作流失败: " + $krE.Raw) }
+  $krEWfId = [string]$krE.Json.data.id; $created.workflows += $krEWfId
+  $krERun = Req POST "$Api/ragorches/workflows/$krEWfId/run" @{ inputs = @{ question = $tok3 } } $H
+  $krENode = @($krERun.Json.data.nodes | Where-Object { $_.nodeId -eq "kr" })[0]
+  $krEChunks = @($krENode.output.chunks | Where-Object { $null -ne $_ })
+  if ([int]$krERun.Status -eq 200 -and $krERun.Json.data.status -eq "success" -and $krENode.status -eq "success" -and $krEChunks.Count -eq 0) { Ok "[出口③ ragorch] 知识库不存在 -> 空命中且节点成功（非 500）" }
+  else { Bad "[出口③ ragorch] 空库口径" ("status=" + $krERun.Status + " run=" + $krERun.Json.data.status + " node=" + [string]$krENode.status + " hits=" + $krEChunks.Count) }
 }
 finally {
   foreach ($id in $created.workflows) { Req DELETE "$Api/ragorches/workflows/$id" $null $H | Out-Null }
   foreach ($id in $created.tools) { Req DELETE "$Api/ragagents/tools/$id" $null $H | Out-Null }
-  Write-Host ("  [cleanup] 删除工作流 " + $created.workflows.Count + " 个、工具 " + $created.tools.Count + " 个")
+  foreach ($id in $created.docs) { Req DELETE "$Api/ragdocs/$id" $null $H | Out-Null }
+  foreach ($id in $created.kbs)  { Req DELETE "$Api/ragkbs/$id"  $null $H | Out-Null }
+  Write-Host ("  [cleanup] 删除工作流 " + $created.workflows.Count + " 个、工具 " + $created.tools.Count + " 个、文档 " + $created.docs.Count + " 个、知识库 " + $created.kbs.Count + " 个")
 }
 
 Write-Host ("`n== contract-dag: PASS=" + $script:okN + " FAIL=" + $script:badN + " ==")

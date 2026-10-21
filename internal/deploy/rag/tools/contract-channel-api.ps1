@@ -91,6 +91,91 @@ function Count-InMsg($chId, $msgId){
   @( (J $r).data.list | Where-Object { [string]$_.msgId -eq $msgId } ).Count
 }
 
+# 加密回调测试用：在 PowerShell 侧按 Go 实现口径自算加解密 / 签名（不调后端接口加密，避免自证）。
+# 企微 / 公众号：AES-256-CBC，key=base64decode(EncodingAESKey+'=')，IV=key[0..15]，
+#   明文=random(16)+len(4,大端)+msg+receiveid，PKCS7(块=32)；签名=sha1(字典序拼接 token,ts,nonce,encrypt)。
+function Wecom-AESKeyBytes([string]$k){ [Convert]::FromBase64String($k + "=") }
+function Wecom-Pkcs7([byte[]]$data, [int]$block){
+  $pad = $block - ($data.Length % $block)
+  if ($pad -le 0) { $pad = $block }
+  $out = New-Object byte[] ($data.Length + $pad)
+  [Array]::Copy($data, $out, $data.Length)
+  for ($i = $data.Length; $i -lt $out.Length; $i++) { $out[$i] = [byte]$pad }
+  return ,$out
+}
+function Wecom-Encrypt([string]$encKey, [string]$receiveId, [string]$msg){
+  $key = Wecom-AESKeyBytes $encKey
+  $iv = New-Object byte[] 16
+  [Array]::Copy($key, 0, $iv, 0, 16)
+  $rnd = New-Object byte[] 16
+  [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($rnd)
+  $mb = [Text.Encoding]::UTF8.GetBytes($msg)
+  $rb = [Text.Encoding]::UTF8.GetBytes($receiveId)
+  $len = $mb.Length
+  $buf = New-Object System.Collections.Generic.List[byte]
+  $buf.AddRange($rnd)
+  $buf.Add([byte](($len -shr 24) -band 0xFF))
+  $buf.Add([byte](($len -shr 16) -band 0xFF))
+  $buf.Add([byte](($len -shr 8) -band 0xFF))
+  $buf.Add([byte]($len -band 0xFF))
+  $buf.AddRange($mb)
+  $buf.AddRange($rb)
+  $padded = Wecom-Pkcs7 -data $buf.ToArray() -block 32
+  $aes = [System.Security.Cryptography.Aes]::Create()
+  $aes.Mode = [System.Security.Cryptography.CipherMode]::CBC
+  $aes.Padding = [System.Security.Cryptography.PaddingMode]::None
+  $aes.Key = $key
+  $aes.IV = $iv
+  $enc = $aes.CreateEncryptor().TransformFinalBlock($padded, 0, $padded.Length)
+  return [Convert]::ToBase64String($enc)
+}
+function Wecom-Decrypt([string]$encKey, [string]$encrypted){
+  $key = Wecom-AESKeyBytes $encKey
+  $iv = New-Object byte[] 16
+  [Array]::Copy($key, 0, $iv, 0, 16)
+  $raw = [Convert]::FromBase64String($encrypted)
+  $aes = [System.Security.Cryptography.Aes]::Create()
+  $aes.Mode = [System.Security.Cryptography.CipherMode]::CBC
+  $aes.Padding = [System.Security.Cryptography.PaddingMode]::None
+  $aes.Key = $key
+  $aes.IV = $iv
+  $dec = $aes.CreateDecryptor().TransformFinalBlock($raw, 0, $raw.Length)
+  $pad = [int]$dec[$dec.Length - 1]
+  $plain = New-Object byte[] ($dec.Length - $pad)
+  [Array]::Copy($dec, 0, $plain, 0, $plain.Length)
+  $len = ([int]$plain[16] -shl 24) -bor ([int]$plain[17] -shl 16) -bor ([int]$plain[18] -shl 8) -bor ([int]$plain[19])
+  $msg = [Text.Encoding]::UTF8.GetString($plain, 20, $len)
+  $recv = [Text.Encoding]::UTF8.GetString($plain, 20 + $len, $plain.Length - 20 - $len)
+  return [pscustomobject]@{ msg = $msg; receive = $recv }
+}
+function Wecom-Sig([string]$token, [string]$ts, [string]$nonce, [string]$encrypt){
+  $parts = [string[]]@($token, $ts, $nonce, $encrypt)
+  [Array]::Sort($parts, [System.StringComparer]::Ordinal)
+  $h = [System.Security.Cryptography.SHA1]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes(($parts -join "")))
+  return ([BitConverter]::ToString($h)).Replace("-", "").ToLowerInvariant()
+}
+# 飞书：key=sha256(encryptKey)，AES-256-CBC，IV=密文前 16 字节；签名=hex(sha256(ts+nonce+encryptKey+body))。
+function Feishu-Encrypt([string]$encKey, [string]$plain){
+  $key = [System.Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($encKey))
+  $iv = New-Object byte[] 16
+  [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($iv)
+  $aes = [System.Security.Cryptography.Aes]::Create()
+  $aes.Mode = [System.Security.Cryptography.CipherMode]::CBC
+  $aes.Padding = [System.Security.Cryptography.PaddingMode]::PKCS7
+  $aes.Key = $key
+  $aes.IV = $iv
+  $pb = [Text.Encoding]::UTF8.GetBytes($plain)
+  $ct = $aes.CreateEncryptor().TransformFinalBlock($pb, 0, $pb.Length)
+  $all = New-Object byte[] (16 + $ct.Length)
+  [Array]::Copy($iv, 0, $all, 0, 16)
+  [Array]::Copy($ct, 0, $all, 16, $ct.Length)
+  return [Convert]::ToBase64String($all)
+}
+function Feishu-Sig([string]$ts, [string]$nonce, [string]$encKey, [string]$body){
+  $h = [System.Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($ts + $nonce + $encKey + $body))
+  return ([BitConverter]::ToString($h)).Replace("-", "").ToLowerInvariant()
+}
+
 $stamp   = Get-Date -Format "MMddHHmmss"
 $chName  = "chapi-" + $stamp
 $ch2Name = "chapi2-" + $stamp
@@ -266,6 +351,97 @@ try {
   if ($uhit -ge 1) { Ok "入站回调 upsert 渠道外部用户（列表命中 extuser1）" } else { Bad "渠道外部用户未落库" ("status=" + (St $us2)) }
   $wv = Invoke-WebRequest -Uri ($Api + "/ragchannels/" + $chId + "/callback/wecom?echostr=hello123") -Method Get -SkipHttpErrorCheck -TimeoutSec 30
   if ((St $wv) -eq 200 -and ([string]$wv.Content).Trim() -eq "hello123") { Ok "企微 URL 验证（未配 token/AESKey）原样回 echostr" } else { Bad "企微 URL 验证" ("status=" + (St $wv) + " body=" + $wv.Content) }
+
+  Write-Host "[3b] 加密回调：企微 / 公众号 / 飞书 AES 密文" -ForegroundColor Cyan
+  $aesKey = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFA"
+  $wecomToken = "wtok-" + $stamp
+  $wecomAppId = "wwenc-" + $stamp
+  $chEnc = Post-J "/ragchannels" @{ name = ("chapi-enc-" + $stamp); provider = "wecom"; appId = $wecomAppId; token = $wecomToken; encodingAESKey = $aesKey; enabled = $true } $H
+  $chEncId = [string]$chEnc.data.id
+  if ($chEnc.code -eq 0 -and $chEncId) { [void]$chanIds.Add($chEncId); Ok ("create 企微加密渠道 (id=" + $chEncId + ")") } else { throw ("create 企微加密渠道失败: " + ($chEnc | ConvertTo-Json -Depth 8 -Compress)) }
+  if ($appId) { $null = Post-J ("/ragchannels/" + $chEncId + "/bindings") @{ appId = $appId } $H }
+
+  # 企微密文 URL 验证（正例）：带正确 msg_signature 的密文 echostr -> 200 且回明文 echostr
+  $echoPlain = "echo-plain-" + $stamp
+  $echoEnc = Wecom-Encrypt $aesKey $wecomAppId $echoPlain
+  $ets = [string][int64]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+  $enonce = "nonce-" + $stamp
+  $esig = Wecom-Sig $wecomToken $ets $enonce $echoEnc
+  $evin = Invoke-WebRequest -Uri ($Api + "/ragchannels/" + $chEncId + "/callback/wecom?timestamp=$ets&nonce=$enonce&msg_signature=$esig&echostr=" + [uri]::EscapeDataString($echoEnc)) -Method Get -SkipHttpErrorCheck -TimeoutSec 30
+  if ((St $evin) -eq 200 -and ([string]$evin.Content).Trim() -eq $echoPlain) { Ok "企微密文 URL 验证 -> 200 且回明文 echostr（解密链正确）" } else { Bad "企微密文 URL 验证" ("status=" + (St $evin) + " body=" + $evin.Content) }
+  $evinBad = Invoke-WebRequest -Uri ($Api + "/ragchannels/" + $chEncId + "/callback/wecom?timestamp=$ets&nonce=$enonce&msg_signature=deadbeef&echostr=" + [uri]::EscapeDataString($echoEnc)) -Method Get -SkipHttpErrorCheck -TimeoutSec 30
+  if ((St $evinBad) -eq 403) { Ok "企微密文 URL 验证 错签名 -> 403" } else { Bad "企微密文 URL 验证错签名应 403" ("status=" + (St $evinBad) + " body=" + $evinBad.Content) }
+
+  # 企微密文入站消息（正例）：外层 <Encrypt> + 正确 msg_signature -> 200 且回复为加密外层
+  $wxMsgId = "wx-msg-" + $stamp
+  $wxFrom = "wxuser-" + $stamp
+  $wxInner = '<xml><ToUserName><![CDATA[corp]]></ToUserName><FromUserName><![CDATA[' + $wxFrom + ']]></FromUserName><CreateTime>' + $ets + '</CreateTime><MsgType><![CDATA[text]]></MsgType><Content><![CDATA[你好]]></Content><MsgId>' + $wxMsgId + '</MsgId><AgentID>1</AgentID></xml>'
+  $wxEnc = Wecom-Encrypt $aesKey $wecomAppId $wxInner
+  $wxOuter = '<xml><Encrypt><![CDATA[' + $wxEnc + ']]></Encrypt></xml>'
+  $enonce2 = "nonce2-" + $stamp
+  $esig2 = Wecom-Sig $wecomToken $ets $enonce2 $wxEnc
+  $inEnc = Invoke-WebRequest -Uri ($Api + "/ragchannels/" + $chEncId + "/callback/wecom?timestamp=$ets&nonce=$enonce2&msg_signature=$esig2") -Method Post -Body $wxOuter -ContentType "application/xml" -SkipHttpErrorCheck -TimeoutSec 60
+  $inEncBody = [string]$inEnc.Content
+  if ((St $inEnc) -eq 200 -and $inEncBody -match '<Encrypt>' -and $inEncBody -match '<MsgSignature>' -and $inEncBody -match '<TimeStamp>' -and $inEncBody -match '<Nonce>') { Ok "企微密文入站 -> 200 且回复为加密外层（Encrypt/MsgSignature/TimeStamp/Nonce）" } else { Bad "企微密文入站回复" ("status=" + (St $inEnc) + " body=" + $inEncBody) }
+  $rEnc = $null; $rSig = $null; $rTs = $null; $rNonce = $null
+  if ($inEncBody -match '<Encrypt><!\[CDATA\[(.*?)\]\]></Encrypt>') { $rEnc = $Matches[1] }
+  if ($inEncBody -match '<MsgSignature><!\[CDATA\[(.*?)\]\]></MsgSignature>') { $rSig = $Matches[1] }
+  if ($inEncBody -match '<TimeStamp>(.*?)</TimeStamp>') { $rTs = $Matches[1] }
+  if ($inEncBody -match '<Nonce><!\[CDATA\[(.*?)\]\]></Nonce>') { $rNonce = $Matches[1] }
+  if ($rEnc -and $rTs -and $rNonce -and ((Wecom-Sig $wecomToken $rTs $rNonce $rEnc) -eq $rSig)) { Ok "企微回复外层 MsgSignature 复算通过（加密回复正确）" } else { Bad "企微回复 MsgSignature 复算" ("enc=" + $rEnc + " sig=" + $rSig + " ts=" + $rTs + " nonce=" + $rNonce) }
+  $rPlain = ""
+  if ($rEnc) { try { $rPlain = (Wecom-Decrypt $aesKey $rEnc).msg } catch { $rPlain = "" } }
+  if ($rPlain -match '<MsgType><!\[CDATA\[text\]\]></MsgType>' -and $rPlain -match '<Content><!\[CDATA\[(.+?)\]\]></Content>') { Ok "企微回复解密内层 MsgType=text 且 Content 非空" } else { Bad "企微回复解密内层" ("plain=" + $rPlain) }
+  $cntEnc = Count-InMsg $chEncId $wxMsgId
+  if ($cntEnc -eq 1) { Ok "企微密文入站流水落库（in 命中该 msgId）" } else { Bad "企微密文入站流水" ("inRows=" + $cntEnc) }
+
+  # 企微密文 + 错签名 -> 403
+  $inEncBad = Invoke-WebRequest -Uri ($Api + "/ragchannels/" + $chEncId + "/callback/wecom?timestamp=$ets&nonce=$enonce2&msg_signature=wrongsig") -Method Post -Body $wxOuter -ContentType "application/xml" -SkipHttpErrorCheck -TimeoutSec 30
+  if ((St $inEncBad) -eq 403) { Ok "企微密文入站 错签名 -> 403" } else { Bad "企微密文入站错签名应 403" ("status=" + (St $inEncBad) + " body=" + $inEncBad.Content) }
+
+  # 企微密文但渠道未配 AESKey（$chId 无 token/encodingAESKey）-> 400/403 明确失败，别 500
+  $noKey = Invoke-WebRequest -Uri ($Api + "/ragchannels/" + $chId + "/callback/wecom?timestamp=$ets&nonce=$enonce2&msg_signature=x") -Method Post -Body $wxOuter -ContentType "application/xml" -SkipHttpErrorCheck -TimeoutSec 30
+  if ((St $noKey) -eq 400 -or (St $noKey) -eq 403) { Ok ("企微密文未配 AESKey -> " + (St $noKey) + "（明确失败，非 500）") } else { Bad "未配 AESKey 应 400/403 而非 500" ("status=" + (St $noKey) + " body=" + $noKey.Content) }
+
+  # 飞书 url_verification（明文 / 未配 Encrypt Key）-> 200 回 challenge
+  $fsKey = "fskey-" + $stamp
+  $chFsPlain = Post-J "/ragchannels" @{ name = ("chapi-fsp-" + $stamp); provider = "feishu"; enabled = $true } $H
+  $chFsPlainId = [string]$chFsPlain.data.id
+  if ($chFsPlainId) { [void]$chanIds.Add($chFsPlainId) }
+  $fsChal = "chal-" + $stamp
+  $fsUVBody = '{"type":"url_verification","challenge":"' + $fsChal + '"}'
+  $fsUV = Invoke-WebRequest -Uri ($Api + "/ragchannels/" + $chFsPlainId + "/callback/feishu") -Method Post -Body $fsUVBody -ContentType "application/json" -SkipHttpErrorCheck -TimeoutSec 30
+  if ((St $fsUV) -eq 200 -and [string](J $fsUV).challenge -eq $fsChal) { Ok "飞书 url_verification(明文) -> 200 回 challenge" } else { Bad "飞书 url_verification 明文" ("status=" + (St $fsUV) + " body=" + $fsUV.Content) }
+
+  # 飞书密文事件（正例）：配 aesKey 的渠道 + X-Lark-Signature -> 200 且出站回答非空 + 入站流水
+  $chFsEnc = Post-J "/ragchannels" @{ name = ("chapi-fse-" + $stamp); provider = "feishu"; aesKey = $fsKey; enabled = $true } $H
+  $chFsEncId = [string]$chFsEnc.data.id
+  if ($chFsEncId) { [void]$chanIds.Add($chFsEncId) }
+  if ($appId) { $null = Post-J ("/ragchannels/" + $chFsEncId + "/bindings") @{ appId = $appId } $H }
+  $fsMsgId = "fs-msg-" + $stamp
+  $fsTs = [string][int64]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+  $fsNonce = "fn-" + $stamp
+  $fsInnerObj = @{ type = "event"; header = @{ event_id = ("ev-" + $stamp) }; event = @{ message = @{ content = '{"text":"你好，飞书加密事件"}'; message_id = $fsMsgId }; sender = @{ sender_id = @{ open_id = ("ou_enc_" + $stamp) } } } }
+  $fsInner = ($fsInnerObj | ConvertTo-Json -Depth 12 -Compress)
+  $fsBody = (@{ encrypt = (Feishu-Encrypt $fsKey $fsInner) } | ConvertTo-Json -Compress)
+  $fsSig = Feishu-Sig $fsTs $fsNonce $fsKey $fsBody
+  $fsHdr = @{ "X-Lark-Request-Timestamp" = $fsTs; "X-Lark-Request-Nonce" = $fsNonce; "X-Lark-Signature" = $fsSig }
+  $fsEv = Invoke-WebRequest -Uri ($Api + "/ragchannels/" + $chFsEncId + "/callback/feishu") -Method Post -Body $fsBody -ContentType "application/json" -Headers $fsHdr -SkipHttpErrorCheck -TimeoutSec 60
+  if ((St $fsEv) -eq 200 -and [string](J $fsEv).code -eq "0" -and -not [string]::IsNullOrWhiteSpace([string](J $fsEv).answer)) { Ok "飞书密文事件 -> 200 且出站回答非空" } else { Bad "飞书密文事件" ("status=" + (St $fsEv) + " body=" + $fsEv.Content) }
+  $cntFs = Count-InMsg $chFsEncId $fsMsgId
+  if ($cntFs -eq 1) { Ok "飞书密文事件入站流水落库（in 命中该 msgId）" } else { Bad "飞书密文事件入站流水" ("inRows=" + $cntFs) }
+  $fsHdrBad = @{ "X-Lark-Request-Timestamp" = $fsTs; "X-Lark-Request-Nonce" = $fsNonce; "X-Lark-Signature" = "deadbeef" }
+  $fsEvBad = Invoke-WebRequest -Uri ($Api + "/ragchannels/" + $chFsEncId + "/callback/feishu") -Method Post -Body $fsBody -ContentType "application/json" -Headers $fsHdrBad -SkipHttpErrorCheck -TimeoutSec 30
+  if ((St $fsEvBad) -eq 403) { Ok "飞书密文事件 错签名 -> 403" } else { Bad "飞书密文事件错签名应 403" ("status=" + (St $fsEvBad) + " body=" + $fsEvBad.Content) }
+
+  # 飞书密文 url_verification：challenge 随事件体加密下发（此前实现只在明文体判定 -> 加密模式取不到，已修复）
+  $fsUVChal = "chalenc-" + $stamp
+  $fsUVInner = '{"type":"url_verification","challenge":"' + $fsUVChal + '"}'
+  $fsUVBody2 = (@{ encrypt = (Feishu-Encrypt $fsKey $fsUVInner) } | ConvertTo-Json -Compress)
+  $fsUVSig = Feishu-Sig $fsTs $fsNonce $fsKey $fsUVBody2
+  $fsUVHdr = @{ "X-Lark-Request-Timestamp" = $fsTs; "X-Lark-Request-Nonce" = $fsNonce; "X-Lark-Signature" = $fsUVSig }
+  $fsUVenc = Invoke-WebRequest -Uri ($Api + "/ragchannels/" + $chFsEncId + "/callback/feishu") -Method Post -Body $fsUVBody2 -ContentType "application/json" -Headers $fsUVHdr -SkipHttpErrorCheck -TimeoutSec 30
+  if ((St $fsUVenc) -eq 200 -and [string](J $fsUVenc).challenge -eq $fsUVChal) { Ok "飞书密文 url_verification -> 200 回解密后的 challenge（修复项）" } else { Bad "飞书密文 url_verification" ("status=" + (St $fsUVenc) + " body=" + $fsUVenc.Content) }
 
   Write-Host "[4] 出站发送" -ForegroundColor Cyan
   $ch2 = Post-J "/ragchannels" @{ name = $ch2Name; provider = "wecom"; enabled = $true } $H

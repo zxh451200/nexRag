@@ -271,10 +271,6 @@ func (h *Handler) FeishuMessage(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"code": 1, "msg": "bad json"})
 		return
 	}
-	if in.Type == "url_verification" {
-		c.JSON(http.StatusOK, gin.H{"challenge": in.Challenge})
-		return
-	}
 	if strings.TrimSpace(in.Encrypt) != "" {
 		plain, derr := feishuDecrypt(encryptKey, in.Encrypt)
 		if derr != nil {
@@ -287,6 +283,12 @@ func (h *Handler) FeishuMessage(c *gin.Context) {
 			return
 		}
 		in = dec
+	}
+	// url_verification 的 challenge 可能在明文体，也可能在解密后的密文体内（飞书配置了 Encrypt Key 时，
+	// 挑战值随事件体一起加密下发）。故统一在解密之后再判定，避免加密模式下取不到 challenge、URL 验证失败。
+	if in.Type == "url_verification" {
+		c.JSON(http.StatusOK, gin.H{"challenge": in.Challenge})
+		return
 	}
 	question := feishuText(in.Event.Message.Content)
 	external := firstNonEmpty(in.Event.Sender.SenderID.OpenID, in.Event.Sender.SenderID.UserID)

@@ -42,6 +42,17 @@ dataset / document / chunk 落在本库表 `biz_rag_engine_*`（迁移 `019_rage
 零配置即可跑通「上传 → 分块 → 检索问答」；检索为关键词/字符级（可参考 `internal/ragengine/native.go` 与 `native_rank.go`）。
 生产要向量/混合检索时，再启动本目录 compose 并把 `NEXRAG_ENGINE` 设为 `ragflow`。
 
+## 三之二、非 Docker 一键起（本机自检 + 启动 + 停）
+
+本机没装 Docker 时，一条命令完成自检 → 构建 → 起服务 → 健康检查 → 打印开箱清单（默认 native 本地引擎，零外部依赖）：
+
+```powershell
+pwsh -File internal/deploy/rag/tools/quickstart.ps1          # 起服务(18080)；-WithMock 加起 mockmodel(19090)；-SkipBuild 跳过构建
+pwsh -File internal/deploy/rag/tools/quickstart.ps1 -Stop    # 只按 PID 停本脚本起过的进程
+```
+
+自检 MySQL 可达 / `wait_timeout` / 端口占用（失败分别退出码 2/3/4）；日志与 PID 落在 `data/.run/`（已 gitignore）；超管默认 `admin` / `Admin@12345`；首启自动执行 `migrations/`（含 001~029）并在 `sys_migration` 记录。
+
 ## 四、联调清单（含无 Docker 时）
 
 ### A. 有 Docker：接真实 RAGFlow

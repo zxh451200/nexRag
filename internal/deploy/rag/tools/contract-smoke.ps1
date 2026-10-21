@@ -33,7 +33,7 @@ Ok "login"
 
 $kbId = (Req GET "$Api/ragkbs?pageSize=1" $null $H).Json.data.list[0].id
 if (-not $kbId) { throw "无可用知识库" }
-$createdKeys = @(); $createdApps = @(); $createdWf = @(); $createdGuard = @()
+$createdKeys = @(); $createdApps = @(); $createdWf = @(); $createdGuard = @(); $createdKbs = @(); $createdDocs = @()
 
 # ================= ① 对外 API 契约 =================
 Write-Host "`n[1] 对外 OpenAI 兼容 API" -ForegroundColor Cyan
@@ -161,13 +161,47 @@ if ($wf.Status -ne 200) { Bad "create ssrf workflow" $wf.Raw } else {
   else { Bad "SSRF 未拦截" ("status=" + $run.Status + " " + $blob.Substring(0, [Math]::Min(240, $blob.Length))) }
 }
 
+# ================= ⑤ 出口②：对外 API → ragpipeline 检索出口 =================
+Write-Host "`n[5] 出口②：对外 API → ragpipeline 检索出口" -ForegroundColor Cyan
+$tok2 = "nexapitok" + (Get-Date -Format "MMddHHmmss")
+$kb2 = Req POST "$Api/ragkbs" @{ name = ("cs-c2-kb-" + $tok2); description = "exit2 ragpipeline" } $H
+if ($kb2.Status -ne 200 -or -not $kb2.Json.data.id) { Bad "出口② 建库" $kb2.Raw } else {
+  $kb2Id = [string]$kb2.Json.data.id; $createdKbs += $kb2Id
+  $doc2Text = "nexRag 出口② 契约文档。唯一令牌 " + $tok2 + " 用于验证对外 API 经 ragpipeline 检索命中与过期过滤。"
+  $doc2B64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($doc2Text))
+  $doc2 = Req POST "$Api/ragdocs" @{ kbId = $kb2Id; title = ("cs-c2-doc-" + $tok2); filename = "c2.txt"; contentType = "text/plain"; content = $doc2B64 } $H
+  if ($doc2.Status -ne 200 -or $doc2.Json.data.status -ne "done") { Bad "出口② 上传文档" $doc2.Raw } else {
+    $doc2Id = [string]$doc2.Json.data.id; $createdDocs += $doc2Id
+    $k2 = Req POST "$Api/ragapis/keys" @{ name = "cs-c2"; scopes = "chat"; kbIds = @($kb2Id); enabled = $true; quotaDaily = 0 } $H
+    if ($k2.Status -ne 200 -or -not $k2.Json.data.key) { Bad "出口② 建 key" $k2.Raw } else {
+      $key2 = $k2.Json.data.key; $createdKeys += $k2.Json.data.id
+      $KH2 = @{ Authorization = "Bearer " + $key2 }
+      $ask2 = Req POST "$Api/v1/chat/completions" @{ model = ""; messages = @(@{ role = "user"; content = $tok2 }); stream = $false } $KH2
+      $ans2 = [string]$ask2.Json.choices[0].message.content
+      if ($ask2.Status -eq 200 -and $ans2.Contains($tok2)) { Ok "[出口② ragpipeline] chat 命中文档唯一令牌（答案含令牌）" }
+      else { Bad "[出口② ragpipeline] chat 应命中文档唯一令牌" ($ask2.Status.ToString() + " " + $ans2) }
+
+      $pe2 = Req PUT "$Api/ragdocs/$doc2Id" @{ kbId = $kb2Id; title = ("cs-c2-doc-" + $tok2); expireAt = "2000-01-01 00:00:00" } $H
+      if ($pe2.Status -eq 200) { Ok "[出口② ragpipeline] PUT expireAt=过去" } else { Bad "[出口② ragpipeline] PUT expireAt" ($pe2.Status.ToString() + " " + $pe2.Raw) }
+      $ask3 = Req POST "$Api/v1/chat/completions" @{ model = ""; messages = @(@{ role = "user"; content = $tok2 }); stream = $false } $KH2
+      $ans3 = [string]$ask3.Json.choices[0].message.content
+      if ($ask3.Status -eq 200 -and -not $ans3.Contains($tok2)) { Ok "[出口② ragpipeline] 过期文档不再命中（答案不含令牌，ragdoclive 生效）" }
+      else { Bad "[出口② ragpipeline] 过期后应不命中" ($ask3.Status.ToString() + " " + $ans3) }
+      Req DELETE "$Api/ragdocs/$doc2Id" $null $H | Out-Null
+    }
+  }
+  Req DELETE "$Api/ragkbs/$kb2Id" $null $H | Out-Null
+}
+
 # ================= 清理 =================
 Write-Host "`n[清理]" -ForegroundColor Cyan
 foreach ($id in $createdKeys) { if ($id) { Req DELETE "$Api/ragapis/keys/$id" $null $H | Out-Null } }
 foreach ($id in $createdApps) { if ($id) { Req DELETE "$Api/ragapps/$id" $null $H | Out-Null } }
 foreach ($id in $createdWf) { if ($id) { Req DELETE "$Api/ragorches/workflows/$id" $null $H | Out-Null } }
 foreach ($id in $createdGuard) { if ($id) { Req DELETE "$Api/ragops/guard-policies/$id" $null $H | Out-Null } }
-Ok ("cleanup（keys=" + $createdKeys.Count + " apps=" + $createdApps.Count + " wf=" + $createdWf.Count + " guard=" + $createdGuard.Count + "）")
+foreach ($id in $createdDocs) { if ($id) { Req DELETE "$Api/ragdocs/$id" $null $H | Out-Null } }
+foreach ($id in $createdKbs)  { if ($id) { Req DELETE "$Api/ragkbs/$id"  $null $H | Out-Null } }
+Ok ("cleanup（keys=" + $createdKeys.Count + " apps=" + $createdApps.Count + " wf=" + $createdWf.Count + " guard=" + $createdGuard.Count + " kb=" + $createdKbs.Count + " doc=" + $createdDocs.Count + "）")
 
 Write-Host ""
 Write-Host ("== contract-smoke: PASS=" + $script:okN + " FAIL=" + $script:badN + " WARN=" + $script:warnN + " ==")

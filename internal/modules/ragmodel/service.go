@@ -8,7 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	"nextrag--git/core/response"
-	"nextrag--git/core/secret"
+	"nextrag--git/internal/ragcrypto"
 	"nextrag--git/internal/ragengine"
 	"nextrag--git/internal/ragllm"
 	"nextrag--git/pkg/idgen"
@@ -104,7 +104,7 @@ func (s *Service) Save(ctx context.Context, id idgen.ID, f Form) (*View, error) 
 			m.APIKey = cur.APIKey
 		}
 	default:
-		enc, err := secret.Encrypt(f.APIKey)
+		enc, err := ragcrypto.Encrypt(f.APIKey)
 		if err != nil {
 			return nil, err
 		}
@@ -145,7 +145,7 @@ func (s *Service) ResolveConfig(ctx context.Context) ragengine.Config {
 		if m.BaseURL != "" {
 			cfg.BaseURL = m.BaseURL
 		}
-		if key, derr := secret.Decrypt(m.APIKey); derr == nil && key != "" {
+		if key, derr := ragcrypto.Decrypt(m.APIKey); derr == nil && key != "" {
 			cfg.APIKey = key
 		}
 	}
@@ -188,7 +188,7 @@ func (s *Service) modelConfig(ctx context.Context, kind string) (ragllm.Config, 
 	if m == nil {
 		return ragllm.Config{}, ragllm.ErrDisabled
 	}
-	key, _ := secret.Decrypt(m.APIKey)
+	key, _ := ragcrypto.Decrypt(m.APIKey)
 	cfg := ragllm.Config{BaseURL: m.BaseURL, APIKey: key, Model: m.Model, Provider: m.Provider}.Normalize()
 	if !cfg.Enabled() {
 		return ragllm.Config{}, ragllm.ErrDisabled
@@ -208,7 +208,7 @@ func (s *Service) EmbeddingConfig(ctx context.Context) (ragllm.Config, error) {
 		return ragllm.Config{}, err
 	}
 	if p != nil {
-		key, _ := secret.Decrypt(p.APIKey)
+		key, _ := ragcrypto.Decrypt(p.APIKey)
 		cfg := ragllm.Config{BaseURL: p.BaseURL, APIKey: key, Model: p.Model, Provider: p.Provider}.Normalize()
 		if cfg.Enabled() {
 			return cfg, nil

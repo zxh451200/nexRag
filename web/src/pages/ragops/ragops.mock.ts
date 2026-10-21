@@ -3,6 +3,8 @@ import type { AlertEvent, AlertRule, BatchJob, EvalCase, EvalRun, EvalSet, Gap, 
 
 const T = '2025-03-01T10:00:00.000Z'
 const day = new Date().toISOString().slice(0, 10)
+// 置为 true 可联调「国密全启用（sm4/sm3 + SM2 可用）」场景
+const cryptoGuomi = false
 
 let evalSets: EvalSet[] = [
   { id: '1895000000000000001', name: '客服回归集', description: '客服常见问题回归', caseCount: 2, createdAt: T, updatedAt: T },
@@ -188,18 +190,33 @@ defineMock([
   } },
   { method: 'GET', url: '/ragops/maintenance/backups', handler: () => ({ items: backups, total: backups.length }) },
   { method: 'POST', url: '/ragops/maintenance/restore', handler: ({ body }) => {
-    const b = (body ?? {}) as { key?: string; dryRun?: boolean; confirm?: boolean }
+    const b = (body ?? {}) as { key?: string; dryRun?: boolean; confirm?: boolean; tables?: string[] }
     if (!b.key || !backups.some((x) => x.key === b.key)) mockError(404, 'Not found')
     const dry = b.dryRun !== false
     if (!dry && !b.confirm) mockError(400, 'confirm=true is required when dryRun=false')
+    const all: Record<string, number> = { biz_rag_kb: 3, biz_rag_document: 5, biz_rag_chunk: 42 }
+    const picked = Array.isArray(b.tables) && b.tables.length > 0 ? b.tables : Object.keys(all)
+    const tables: Record<string, number> = {}
+    for (const name of picked) if (name in all) tables[name] = all[name]
     const res: Record<string, unknown> = {
       dryRun: dry,
       key: String(b.key),
-      tables: { biz_rag_kb: 3, biz_rag_document: 5, biz_rag_chunk: 42 },
+      tables,
       unknownTables: ['biz_rag_unknown'],
       missingTables: ['biz_rag_message'],
     }
-    if (!dry) res.restored = 50
+    if (!dry) res.restored = picked.length * 20
     return res
   } },
+  { method: 'GET', url: '/ragops/crypto/status', handler: () => (cryptoGuomi
+    ? { cipher: 'sm4', cipherLabel: 'SM4-GCM', digest: 'sm3', digestLabel: 'SM3', keySource: 'env', sm2Available: true, sm2PrivateKeySet: true, sm2PublicKey: '04b1a2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f', guomi: true }
+    : { cipher: 'aes', cipherLabel: 'AES-256-GCM', digest: 'sha256', digestLabel: 'SHA-256', keySource: 'framework', sm2Available: false, sm2PrivateKeySet: false, sm2PublicKey: '', guomi: false }) },
+  { method: 'POST', url: '/ragops/crypto/selftest', handler: () => ({
+    sm3: { ok: true, vectorOk: true, digestHex: '66c7f0f462eeedd9d1f2d46bdc10e4e24167c4875cf2f7a2297da02b8f4ba8e0', expectHex: '66c7f0f462eeedd9d1f2d46bdc10e4e24167c4875cf2f7a2297da02b8f4ba8e0' },
+    sm4: { ok: true, vectorOk: true, cipherHex: '681edf34d206965e86b3e94f536e4246', expectHex: '681edf34d206965e86b3e94f536e4246', roundTrip: true, cipherPrefix: 'sm4:v1:' },
+    sm2: cryptoGuomi
+      ? { ok: true, publicKey: '04b1a2...c9', signature: '3045022100...', verified: true, tamperRejected: true }
+      : { ok: false, publicKey: '', signature: '', verified: false, tamperRejected: false },
+    allOk: cryptoGuomi,
+  }) },
 ])

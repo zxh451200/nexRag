@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"nextrag--git/core/secret"
+	"nextrag--git/internal/ragcrypto"
 	"nextrag--git/internal/ragllm"
 	"nextrag--git/pkg/idgen"
 )
@@ -70,7 +70,7 @@ func (s *Service) Test(ctx context.Context, id idgen.ID) (*TestResult, error) {
 
 // modelTestConfig 用模型行（含解密后的 apiKey）组装调用配置。
 func modelTestConfig(m *Model) ragllm.Config {
-	key, _ := secret.Decrypt(m.APIKey)
+	key, _ := ragcrypto.Decrypt(m.APIKey)
 	return ragllm.Config{BaseURL: m.BaseURL, APIKey: key, Model: m.Model, Provider: m.Provider}.Normalize()
 }
 

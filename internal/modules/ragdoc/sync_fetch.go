@@ -48,7 +48,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"nextrag--git/core/secret"
+	"nextrag--git/internal/ragcrypto"
 )
 
 const (
@@ -99,7 +99,7 @@ func decodeSyncConfig(raw string) (map[string]string, error) {
 		return nil, fmt.Errorf("config 不是合法 JSON 对象: %w", err)
 	}
 	for k, v := range rawMap {
-		plain, derr := secret.Decrypt(v)
+		plain, derr := ragcrypto.Decrypt(v)
 		if derr != nil {
 			return nil, fmt.Errorf("解密 config[%s] 失败: %w", k, derr)
 		}

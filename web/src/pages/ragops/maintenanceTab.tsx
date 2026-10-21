@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Database, RefreshCw, RotateCcw, Trash2, Wrench } from 'lucide-react'
+import { Copy, Database, RefreshCw, RotateCcw, ShieldCheck, Trash2, Wrench } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Can } from '@/framework/auth/Can'
@@ -16,10 +16,14 @@ import {
   useBackup,
   useBackups,
   useClearCache,
+  useCryptoStatus,
+  useCryptoSelfTest,
   useMaintenanceStatus,
   useReindex,
   useRestore,
   type BackupResult,
+  type CryptoCheck,
+  type CryptoSelfTestResult,
   type MaintenanceBackup,
   type MaintenanceStatus,
   type ReindexResult,
@@ -246,20 +250,27 @@ function RestoreDialog({ backup, open, onOpenChange }: { backup: MaintenanceBack
   const restore = useRestore()
   const [confirmed, setConfirmed] = useState(false)
   const [preview, setPreview] = useState<RestoreResult | null>(null)
+  const [selected, setSelected] = useState<string[]>([])
 
   useEffect(() => {
     if (open) {
       setConfirmed(false)
       setPreview(null)
+      setSelected([])
     }
   }, [open])
 
   const key = backup?.key ?? ''
+  const tableNames = Object.entries(preview?.tables ?? {})
+  const allSelected = tableNames.length > 0 && selected.length === tableNames.length
+  const toggleTable = (name: string) => setSelected((cur) => (cur.includes(name) ? cur.filter((x) => x !== name) : [...cur, name]))
+  const toggleAllTables = () => setSelected(allSelected ? [] : tableNames.map(([n]) => n))
 
   const preflight = async () => {
     try {
       const res = await restore.mutateAsync({ key, dryRun: true, confirm: false })
       setPreview(res)
+      setSelected(Object.keys(res.tables ?? {}))
       toast.success(t('ragops.maintenance.preflightDone'))
     } catch {
       toast.error(t('common.operateFailed'))
@@ -268,7 +279,7 @@ function RestoreDialog({ backup, open, onOpenChange }: { backup: MaintenanceBack
 
   const doRestore = async () => {
     try {
-      const res = await restore.mutateAsync({ key, dryRun: false, confirm: true })
+      const res = await restore.mutateAsync({ key, dryRun: false, confirm: true, tables: allSelected ? undefined : selected })
       setPreview(res)
       toast.success(t('ragops.maintenance.restoreDone'))
       onOpenChange(false)
@@ -285,7 +296,7 @@ function RestoreDialog({ backup, open, onOpenChange }: { backup: MaintenanceBack
         <>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{t('common.cancel')}</Button>
           <Button type="button" variant="outline" onClick={() => void preflight()} disabled={restore.isPending}>{t('ragops.maintenance.preflight')}</Button>
-          <Button type="button" variant="destructive" onClick={() => void doRestore()} disabled={restore.isPending || !confirmed}>{t('ragops.maintenance.restore')}</Button>
+          <Button type="button" variant="destructive" onClick={() => void doRestore()} disabled={restore.isPending || !confirmed || (preview !== null && tableNames.length > 0 && selected.length === 0)}>{t('ragops.maintenance.restore')}</Button>
         </>
       }>
       <div className="space-y-3">
@@ -315,12 +326,137 @@ function RestoreDialog({ backup, open, onOpenChange }: { backup: MaintenanceBack
             ) : null}
           </div>
         ) : null}
+        {preview && tableNames.length > 0 ? (
+          <div className="space-y-2 rounded-lg border p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">{t('ragops.maintenance.selectTables')}</span>
+              <Button type="button" size="sm" variant="ghost" onClick={toggleAllTables}>
+                {allSelected ? t('ragops.maintenance.clearAll') : t('ragops.maintenance.selectAll')}
+              </Button>
+            </div>
+            <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+              {tableNames.map(([name, rows]) => (
+                <label key={name} className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={selected.includes(name)} onCheckedChange={() => toggleTable(name)} aria-label={name} />
+                  <span className="tabular-nums">{name + ': ' + String(rows)}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        ) : null}
         <label className="flex items-center gap-2">
           <Checkbox checked={confirmed} onCheckedChange={(v) => setConfirmed(v === true)} aria-label={t('ragops.maintenance.confirmRestore')} />
           <span className="text-sm">{t('ragops.maintenance.confirmRestore')}</span>
         </label>
       </div>
     </ResponsiveDialog>
+  )
+}
+
+function CryptoCheckRow({ label, check, extra }: { label: string; check: CryptoCheck; extra?: string }) {
+  const { t } = useTranslation()
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2 text-sm">
+      <span className="font-medium">{label}</span>
+      <span className="flex items-center gap-2">
+        {extra ? <span className="truncate text-xs text-muted-foreground">{extra}</span> : null}
+        <Badge variant={check.ok ? 'success' : 'destructive'}>{check.ok ? t('ragops.crypto.pass') : t('ragops.crypto.fail')}</Badge>
+      </span>
+    </div>
+  )
+}
+
+function CryptoCard() {
+  const { t } = useTranslation()
+  const status = useCryptoStatus()
+  const selftest = useCryptoSelfTest()
+  const [result, setResult] = useState<CryptoSelfTestResult | null>(null)
+
+  const run = async () => {
+    try {
+      const res = await selftest.mutateAsync()
+      setResult(res)
+      toast.success(t('common.operateSuccess'))
+    } catch {
+      toast.error(t('common.operateFailed'))
+    }
+  }
+
+  const copyPublicKey = async () => {
+    const text = status.data?.sm2PublicKey ?? ''
+    if (!text) return
+    try {
+      await navigator.clipboard.writeText(text)
+      toast.success(t('ragops.crypto.copied'))
+    } catch {
+      toast.error(t('common.operateFailed'))
+    }
+  }
+
+  const s = status.data
+  const pub = s?.sm2PublicKey ?? ''
+
+  return (
+    <div className="rounded-lg border p-4">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">{t('ragops.crypto.title')}</h3>
+        <Can perm="ragops:edit">
+          <Button size="sm" variant="outline" onClick={() => void run()} disabled={selftest.isPending}>
+            <ShieldCheck aria-hidden="true" />
+            {t('ragops.crypto.selftest')}
+          </Button>
+        </Can>
+      </div>
+      {status.isLoading ? <Empty text={t('common.loading')} /> : !s ? <Empty text={t('ragops.maintenance.noData')} /> : (
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <InfoCell label={t('ragops.crypto.cipher')}>
+              <Badge variant="outline">{s.cipherLabel || s.cipher || '-'}</Badge>
+            </InfoCell>
+            <InfoCell label={t('ragops.crypto.digest')}>
+              <Badge variant="outline">{s.digestLabel || s.digest || '-'}</Badge>
+            </InfoCell>
+            <InfoCell label={t('ragops.crypto.keySource')}>
+              <Badge variant="outline">{s.keySource || '-'}</Badge>
+            </InfoCell>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant={s.guomi ? 'success' : 'outline'}>
+              {s.guomi ? t('ragops.crypto.guomiOn') : t('ragops.crypto.guomiOff')}
+            </Badge>
+            <Badge variant={s.sm2Available ? 'success' : 'secondary'}>
+              {t('ragops.crypto.sm2') + ': ' + (s.sm2Available ? t('common.yes') : t('common.no'))}
+            </Badge>
+            {s.sm2Available && !s.sm2PrivateKeySet ? (
+              <Badge variant="outline">{t('ragops.crypto.sm2NoPrivate')}</Badge>
+            ) : null}
+          </div>
+          {pub ? (
+            <div className="rounded-lg border p-3">
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-muted-foreground">{t('ragops.crypto.sm2PublicKey')}</span>
+                <Button type="button" size="sm" variant="ghost" onClick={() => void copyPublicKey()}>
+                  <Copy aria-hidden="true" />
+                  {t('ragops.crypto.copy')}
+                </Button>
+              </div>
+              <div className="break-all text-xs text-muted-foreground">{pub.length > 96 ? pub.slice(0, 96) + '...' : pub}</div>
+            </div>
+          ) : null}
+        </div>
+      )}
+      {result ? (
+        <div className="mt-3 space-y-2">
+          <div className="flex items-center gap-2 text-sm font-medium">
+            <span>{t('ragops.crypto.allOk')}</span>
+            <Badge variant={result.allOk ? 'success' : 'destructive'}>{result.allOk ? t('ragops.crypto.pass') : t('ragops.crypto.fail')}</Badge>
+          </div>
+          <CryptoCheckRow label={t('ragops.crypto.sm3')} check={result.sm3} extra={result.sm3.digestHex} />
+          <CryptoCheckRow label={t('ragops.crypto.sm4')} check={result.sm4} extra={result.sm4.roundTrip ? t('ragops.crypto.roundTripOk') : undefined} />
+          <CryptoCheckRow label={t('ragops.crypto.sm2')} check={result.sm2} extra={result.sm2.verified ? t('ragops.crypto.verified') : undefined} />
+        </div>
+      ) : null}
+    </div>
   )
 }
 
@@ -358,6 +494,7 @@ export default function MaintenanceTab() {
   return (
     <div className="space-y-6">
       <StatusCard data={status.data} loading={status.isLoading} onRefresh={() => void status.refetch()} />
+      <CryptoCard />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="rounded-lg border p-4">

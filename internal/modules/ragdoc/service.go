@@ -2,9 +2,7 @@ package ragdoc
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"strings"
 	"time"
@@ -14,6 +12,7 @@ import (
 	"nextrag--git/core/response"
 	"nextrag--git/internal/modules/ragkb"
 	"nextrag--git/internal/modules/ragmodel"
+	"nextrag--git/internal/ragcrypto"
 	"nextrag--git/internal/ragengine"
 	"nextrag--git/internal/ragstore"
 	"nextrag--git/pkg/idgen"
@@ -138,14 +137,13 @@ func (s *Service) Save(ctx context.Context, id idgen.ID, f Form) (*View, error) 
 	if err != nil || len(data) == 0 {
 		return nil, response.BadRequest("error.bad_request").WithMsg("content must be base64 and non-empty")
 	}
-	sum := sha256.Sum256(data)
 	m := Document{
 		KBID:        kbID,
 		Title:       strings.TrimSpace(f.Title),
 		Filename:    strings.TrimSpace(f.Filename),
 		ContentType: strings.TrimSpace(f.ContentType),
 		Size:        int64(len(data)),
-		ContentHash: hex.EncodeToString(sum[:]),
+		ContentHash: ragcrypto.DigestHex(data),
 		Version:     1,
 		Enabled:     true,
 		Status:      ragengine.StatusPending,

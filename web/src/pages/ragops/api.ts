@@ -652,3 +652,42 @@ export function useRestore() {
     onSuccess: () => invalidateMaintenance(qc),
   })
 }
+
+// ---- 国密 / 加密 ----
+export interface CryptoStatus {
+  cipher: string
+  cipherLabel: string
+  digest: string
+  digestLabel: string
+  keySource: string
+  sm2Available: boolean
+  sm2PrivateKeySet: boolean
+  sm2PublicKey: string
+  guomi: boolean
+}
+export interface CryptoCheck {
+  ok: boolean
+  vectorOk: boolean
+  digestHex?: string
+  expectHex?: string
+  cipherHex?: string
+  roundTrip?: boolean
+  cipherPrefix?: string
+  publicKey?: string
+  signature?: string
+  verified?: boolean
+  tamperRejected?: boolean
+}
+export interface CryptoSelfTestResult {
+  sm3: CryptoCheck
+  sm4: CryptoCheck
+  sm2: CryptoCheck
+  allOk: boolean
+}
+
+export function useCryptoStatus() {
+  return useQuery({ queryKey: [...K.maintenance, 'crypto'], queryFn: () => api.get<CryptoStatus>('/ragops/crypto/status') })
+}
+export function useCryptoSelfTest() {
+  return useMutation({ mutationFn: () => api.post<CryptoSelfTestResult>('/ragops/crypto/selftest') })
+}

@@ -11,7 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"nextrag--git/core/response"
-	"nextrag--git/core/secret"
+	"nextrag--git/internal/ragcrypto"
 	"nextrag--git/pkg/idgen"
 )
 
@@ -393,7 +393,7 @@ func (s *Service) SaveSyncSource(ctx context.Context, id idgen.ID, f SyncSourceF
 		case strings.TrimSpace(v) == "":
 			merged[k] = ""
 		default:
-			enc, eerr := secret.Encrypt(v)
+			enc, eerr := ragcrypto.Encrypt(v)
 			if eerr != nil {
 				return nil, eerr
 			}

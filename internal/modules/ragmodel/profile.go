@@ -11,7 +11,7 @@ import (
 
 	"nextrag--git/core/database"
 	"nextrag--git/core/response"
-	"nextrag--git/core/secret"
+	"nextrag--git/internal/ragcrypto"
 	logmod "nextrag--git/modules/log"
 	"nextrag--git/pkg/idgen"
 )
@@ -136,7 +136,7 @@ func (s *Service) SaveProfile(ctx context.Context, id idgen.ID, f ProfileForm) (
 			m.APIKey = cur.APIKey
 		}
 	default:
-		enc, err := secret.Encrypt(f.APIKey)
+		enc, err := ragcrypto.Encrypt(f.APIKey)
 		if err != nil {
 			return nil, err
 		}

@@ -178,6 +178,27 @@
       "evalSets": "Eval sets",
       "evalCases": "Cases"
     },
+    "crypto": {
+      "title": "Cryptography / SM",
+      "cipher": "Symmetric cipher",
+      "digest": "Digest",
+      "keySource": "Key source",
+      "guomiOn": "SM (Guomi) enabled",
+      "guomiOff": "SM (Guomi) disabled",
+      "sm2": "SM2",
+      "sm2NoPrivate": "SM2 private key not set",
+      "sm2PublicKey": "SM2 public key",
+      "copy": "Copy",
+      "copied": "Copied",
+      "selftest": "SM self-test",
+      "allOk": "Self-test result",
+      "sm3": "SM3 digest",
+      "sm4": "SM4 encrypt/decrypt",
+      "pass": "Pass",
+      "fail": "Fail",
+      "roundTripOk": "Round-trip OK",
+      "verified": "Signature verified"
+    },
     "maintenance": {
       "statusTitle": "Maintenance overview",
       "objStore": "Object storage",
@@ -224,6 +245,9 @@
       "unknownTables": "Unknown tables",
       "missingTables": "Missing tables",
       "confirmRestore": "I understand, restore now",
+      "selectTables": "Tables to restore",
+      "selectAll": "Select all",
+      "clearAll": "Clear all",
       "restoreDone": "Restore complete"
     },
     "validation": {

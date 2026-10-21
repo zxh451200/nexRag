@@ -13,7 +13,7 @@ import (
 	"nextrag--git/core/cache"
 	"nextrag--git/core/database"
 	"nextrag--git/core/response"
-	"nextrag--git/core/secret"
+	"nextrag--git/internal/ragcrypto"
 	"nextrag--git/internal/raglock"
 	"nextrag--git/internal/ragpipeline"
 	"nextrag--git/pkg/idgen"
@@ -81,7 +81,7 @@ func maskSecret(s string) string {
 }
 
 // decryptSecret 解密渠道 secret；明文（无 enc:v1: 前缀）原样返回。
-func decryptSecret(s string) (string, error) { return secret.Decrypt(s) }
+func decryptSecret(s string) (string, error) { return ragcrypto.Decrypt(s) }
 
 func (s *Service) get(ctx context.Context, id idgen.ID) (*Channel, error) {
 	var m Channel
@@ -158,7 +158,7 @@ func (s *Service) Save(ctx context.Context, id idgen.ID, f Form) (*View, error) 
 			m.Secret = cur.Secret
 		}
 	default:
-		enc, err := secret.Encrypt(f.Secret)
+		enc, err := ragcrypto.Encrypt(f.Secret)
 		if err != nil {
 			return nil, err
 		}

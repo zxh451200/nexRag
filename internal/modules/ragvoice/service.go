@@ -15,7 +15,7 @@ import (
 	"gorm.io/gorm"
 
 	"nextrag--git/core/response"
-	"nextrag--git/core/secret"
+	"nextrag--git/internal/ragcrypto"
 	"nextrag--git/pkg/idgen"
 )
 
@@ -120,7 +120,7 @@ func (s *Service) Save(ctx context.Context, id idgen.ID, f Form) (*View, error) 
 			m.APIKey = cur.APIKey
 		}
 	default:
-		enc, err := secret.Encrypt(f.APIKey)
+		enc, err := ragcrypto.Encrypt(f.APIKey)
 		if err != nil {
 			return nil, err
 		}
@@ -174,7 +174,7 @@ func (s *Service) resolve(ctx context.Context, kind string) (*Profile, error) {
 }
 
 func (s *Service) apiKey(m *Profile) string {
-	if k, err := secret.Decrypt(m.APIKey); err == nil {
+	if k, err := ragcrypto.Decrypt(m.APIKey); err == nil {
 		return k
 	}
 	return ""

@@ -2,11 +2,11 @@ package ragapi
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"strings"
 	"time"
 
+	"nextrag--git/internal/ragcrypto"
 	"nextrag--git/pkg/idgen"
 )
 
@@ -31,8 +31,7 @@ func nowUTC() time.Time { return time.Now().UTC() }
 
 // sha256hex 返回文本的 sha256 十六进制摘要（用于 API Key 存储与校验）。
 func sha256hex(s string) string {
-	sum := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(sum[:])
+	return ragcrypto.DigestHex([]byte(s))
 }
 
 // newAPIKey 生成形如 sk-<40 位十六进制> 的明文 key。

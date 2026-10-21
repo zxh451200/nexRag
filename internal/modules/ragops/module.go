@@ -126,6 +126,10 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 	r.POST("/ragops/maintenance/backup", core.Perm("ragops:edit"), audit("maintenance", "backup"), h.MaintenanceBackup)
 	r.POST("/ragops/maintenance/restore", core.Perm("ragops:edit"), audit("maintenance", "restore"), h.MaintenanceRestore)
 
+	// 国密 / 加密自检
+	r.GET("/ragops/crypto/status", core.Perm("ragops:list"), h.CryptoStatus)
+	r.POST("/ragops/crypto/selftest", core.Perm("ragops:edit"), audit("crypto", "selftest"), h.CryptoSelfTest)
+
 	// 可选定时触发：仅当 NEXRAG_SELFHEAL_INTERVAL_SEC > 0 时启动，随进程优雅退出。
 	svc.startSelfHealTicker(d)
 }

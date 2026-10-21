@@ -178,6 +178,27 @@
       "evalSets": "评测集",
       "evalCases": "用例"
     },
+    "crypto": {
+      "title": "国密 / 加密",
+      "cipher": "对称算法",
+      "digest": "摘要算法",
+      "keySource": "密钥来源",
+      "guomiOn": "国密已启用",
+      "guomiOff": "未启用国密",
+      "sm2": "SM2",
+      "sm2NoPrivate": "未配置 SM2 私钥",
+      "sm2PublicKey": "SM2 公钥",
+      "copy": "复制",
+      "copied": "已复制",
+      "selftest": "国密自检",
+      "allOk": "自检结果",
+      "sm3": "SM3 摘要",
+      "sm4": "SM4 加解密",
+      "pass": "通过",
+      "fail": "失败",
+      "roundTripOk": "往返一致",
+      "verified": "验签通过"
+    },
     "maintenance": {
       "statusTitle": "运维概览",
       "objStore": "对象存储",
@@ -224,6 +245,9 @@
       "unknownTables": "未知表",
       "missingTables": "缺失表",
       "confirmRestore": "我已确认，执行恢复",
+      "selectTables": "选择要恢复的表",
+      "selectAll": "全选",
+      "clearAll": "全不选",
       "restoreDone": "恢复完成"
     },
     "validation": {

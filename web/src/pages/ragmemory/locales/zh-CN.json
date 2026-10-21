@@ -1,0 +1,19 @@
+{
+  "ragmemory": {
+    "menu": "长期记忆",
+    "description": "跨会话记住用户背景；开启 NEXRAG_LONGTERM_MEMORY 后问答会按相关性召回注入（默认关）",
+    "searchPlaceholder": "搜索记忆内容",
+    "empty": "暂无记忆",
+    "action": { "add": "新增记忆" },
+    "field": {
+      "content": "内容",
+      "contentHint": "例如：我叫张三，负责采购",
+      "userRef": "用户标识",
+      "userRefHint": "留空表示当前登录用户",
+      "tags": "标签",
+      "source": "来源",
+      "hitCount": "命中次数"
+    },
+    "validation": { "contentRequired": "内容不能为空" }
+  }
+}

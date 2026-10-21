@@ -1,0 +1,19 @@
+{
+  "ragmemory": {
+    "menu": "Long-term Memory",
+    "description": "Remember user background across sessions; recalled into answers when NEXRAG_LONGTERM_MEMORY is on (default off)",
+    "searchPlaceholder": "Search memory content",
+    "empty": "No memory yet",
+    "action": { "add": "New memory" },
+    "field": {
+      "content": "Content",
+      "contentHint": "e.g. My name is Zhang San, I work in procurement",
+      "userRef": "User reference",
+      "userRefHint": "Leave empty to use the current user",
+      "tags": "Tags",
+      "source": "Source",
+      "hitCount": "Hits"
+    },
+    "validation": { "contentRequired": "Content is required" }
+  }
+}

@@ -185,6 +185,7 @@ const K = {
   batch: ['ragops', 'batchJobs'] as const,
   guard: ['ragops', 'guardPolicies'] as const,
   push: ['ragops', 'pushSubscriptions'] as const,
+  maintenance: ['ragops', 'maintenance'] as const,
 }
 
 // ---- 评测 ----
@@ -516,5 +517,138 @@ export interface DemoSeedResult {
 export function useSeedDemo() {
   return useMutation({
     mutationFn: () => api.post<DemoSeedResult>('/ragops/demo/seed'),
+  })
+}
+
+
+// ---- 运维：状态 / 清缓存 / 重建索引 / 备份恢复 ----
+export interface MaintenanceObjectStore {
+  kind: string
+  enabled: boolean
+  writable: boolean
+  localDir?: string
+  bucket?: string
+  endpoint?: string
+}
+export interface MaintenanceCache {
+  driver: string
+}
+export interface MaintenanceMigration {
+  total: number
+  maxNo: number
+  maxVersion: string
+}
+export interface MaintenanceTableCount {
+  table: string
+  count: number
+}
+export interface MaintenanceBackup {
+  key: string
+  name: string
+  size: number
+  modifiedAt: string
+}
+export interface MaintenanceStatus {
+  objectStore: MaintenanceObjectStore
+  cache: MaintenanceCache
+  migration: MaintenanceMigration
+  tables: MaintenanceTableCount[]
+  backups: MaintenanceBackup[]
+}
+
+export interface ClearCacheResult {
+  scope: string
+  cleared: number
+  keys: string[]
+}
+
+export interface ReindexInput {
+  kbId: string
+  documentIds?: string[]
+}
+export interface ReindexItem {
+  documentId: string
+  status: string
+  error?: string
+}
+export interface ReindexResult {
+  total: number
+  ok: number
+  failed: number
+  skipped: number
+  items: ReindexItem[]
+}
+
+export interface BackupResult {
+  key: string
+  size: number
+  tables: Record<string, number>
+  skipped: string[]
+  createdAt: string
+}
+
+export interface BackupListResult {
+  items: MaintenanceBackup[]
+  total: number
+}
+
+export interface RestoreInput {
+  key: string
+  dryRun: boolean
+  confirm: boolean
+  tables?: string[]
+}
+export interface RestoreResult {
+  dryRun: boolean
+  key: string
+  tables: Record<string, number>
+  unknownTables: string[]
+  missingTables: string[]
+  restored?: number
+}
+
+function invalidateMaintenance(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: [...K.maintenance, 'status'] })
+  qc.invalidateQueries({ queryKey: [...K.maintenance, 'backups'] })
+}
+
+export function useMaintenanceStatus() {
+  return useQuery({ queryKey: [...K.maintenance, 'status'], queryFn: () => api.get<MaintenanceStatus>('/ragops/maintenance/status') })
+}
+export function useClearCache() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (scope: string) => api.post<ClearCacheResult>('/ragops/maintenance/cache/clear', { scope }),
+    onSuccess: () => invalidateMaintenance(qc),
+  })
+}
+export function useReindex() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (data: ReindexInput) => api.post<ReindexResult>('/ragops/maintenance/reindex', data),
+    onSuccess: () => invalidateMaintenance(qc),
+  })
+}
+export function useBackup() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post<BackupResult>('/ragops/maintenance/backup'),
+    onSuccess: () => invalidateMaintenance(qc),
+  })
+}
+export function useBackups() {
+  return useQuery({
+    queryKey: [...K.maintenance, 'backups'],
+    queryFn: async () => {
+      const res = await api.get<BackupListResult>('/ragops/maintenance/backups')
+      return res.items ?? []
+    },
+  })
+}
+export function useRestore() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (data: RestoreInput) => api.post<RestoreResult>('/ragops/maintenance/restore', data),
+    onSuccess: () => invalidateMaintenance(qc),
   })
 }

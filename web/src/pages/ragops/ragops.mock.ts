@@ -1,5 +1,5 @@
 import { defineMock, genId, mockError } from '@/framework/request/mock'
-import type { AlertEvent, AlertRule, BatchJob, EvalCase, EvalRun, EvalSet, Gap, GuardPolicy } from './api'
+import type { AlertEvent, AlertRule, BatchJob, EvalCase, EvalRun, EvalSet, Gap, GuardPolicy, MaintenanceBackup, ReindexResult } from './api'
 
 const T = '2025-03-01T10:00:00.000Z'
 const day = new Date().toISOString().slice(0, 10)
@@ -28,6 +28,17 @@ let policies: GuardPolicy[] = [
   { id: '1899000000000000001', name: '默认护栏', sensitiveWords: '违禁词\n内幕消息', maskPii: true, injection: true, enabled: true, createdAt: T, updatedAt: T },
 ]
 
+let backups: MaintenanceBackup[] = [
+  { key: 'backup-20260301-100000.json', name: 'backup-20260301-100000.json', size: 480000, modifiedAt: T },
+]
+const knownKbIds = ['1880000000000000001', '1880000000000000002']
+const reindexResult = (docIds: string[]): ReindexResult => {
+  const items = docIds.map((documentId, i) => (i > 0 && i === docIds.length - 1
+    ? { documentId, status: 'failed', error: 'engine timeout' }
+    : { documentId, status: 'ok' }))
+  const failed = items.filter((x) => x.status !== 'ok').length
+  return { total: items.length, ok: items.length - failed, failed, skipped: 0, items }
+}
 const findRule = (id: string) => rules.find((x) => x.id === id) ?? mockError(404, 'Not found')
 const findPolicy = (id: string) => policies.find((x) => x.id === id) ?? mockError(404, 'Not found')
 const findJob = (id: string) => jobs.find((x) => x.id === id) ?? mockError(404, 'Not found')
@@ -136,4 +147,59 @@ defineMock([
 
   // 摄取自愈
   { method: 'POST', url: '/ragops/self-heal/run', handler: () => ({ skipped: false, scannedDocs: 12, retriedDocs: 2, retrySucceeded: 1, retryFailed: 1, syncTriggered: 1, alertsRaised: 1 }) },
+  // ---- 运维（状态 / 清缓存 / 重建索引 / 备份恢复） ----
+  { method: 'GET', url: '/ragops/maintenance/status', handler: () => ({
+    objectStore: { kind: 'local', enabled: true, writable: true, localDir: 'data/objects' },
+    cache: { driver: 'redis' },
+    migration: { total: 28, maxNo: 28, maxVersion: '028_ragdoc_storage.sql' },
+    tables: [
+      { table: 'biz_rag_kb', count: 3 },
+      { table: 'biz_rag_document', count: 5 },
+      { table: 'biz_rag_chunk', count: 42 },
+      { table: 'biz_rag_conversation', count: 20 },
+      { table: 'biz_rag_message', count: 60 },
+    ],
+    backups: backups,
+  }) },
+  { method: 'POST', url: '/ragops/maintenance/cache/clear', handler: ({ body }) => {
+    const scope = String((body as Record<string, unknown> | undefined)?.scope ?? 'all')
+    if (scope !== 'all' && scope !== 'channel-token' && scope !== 'selfheal') mockError(400, 'unknown cache scope (want all|channel-token|selfheal)')
+    const keys = scope === 'all'
+      ? ['nex:ragch:token:wecom:1', 'nex:t1:ragops:selfheal:attempt:9']
+      : [scope === 'channel-token' ? 'nex:ragch:token:wecom:1' : 'nex:t1:ragops:selfheal:attempt:9']
+    return { scope, cleared: keys.length, keys }
+  } },
+  { method: 'POST', url: '/ragops/maintenance/reindex', handler: ({ body }) => {
+    const b = (body ?? {}) as { kbId?: string; documentIds?: string[] }
+    if (!b.kbId || !knownKbIds.includes(b.kbId)) mockError(404, 'Not found')
+    const provided = (b.documentIds ?? []).filter(Boolean)
+    const ids = provided.length > 0 ? provided : ['1895000000000000001', '1895000000000000002']
+    if (ids.length > 20) mockError(400, 'too many documents')
+    return reindexResult(ids)
+  } },
+  { method: 'POST', url: '/ragops/maintenance/backup', handler: () => {
+    const now = new Date().toISOString()
+    const name = String(Date.now()) + '.json'
+    const key = 'maintenance/backup/' + name
+    const tables = { biz_rag_kb: 3, biz_rag_document: 5, biz_rag_chunk: 42 }
+    const item: MaintenanceBackup = { key, name, size: 524288, modifiedAt: now }
+    backups = [item, ...backups]
+    return { key, size: item.size, tables, skipped: ['biz_rag_engine_chunk'], createdAt: now }
+  } },
+  { method: 'GET', url: '/ragops/maintenance/backups', handler: () => ({ items: backups, total: backups.length }) },
+  { method: 'POST', url: '/ragops/maintenance/restore', handler: ({ body }) => {
+    const b = (body ?? {}) as { key?: string; dryRun?: boolean; confirm?: boolean }
+    if (!b.key || !backups.some((x) => x.key === b.key)) mockError(404, 'Not found')
+    const dry = b.dryRun !== false
+    if (!dry && !b.confirm) mockError(400, 'confirm=true is required when dryRun=false')
+    const res: Record<string, unknown> = {
+      dryRun: dry,
+      key: String(b.key),
+      tables: { biz_rag_kb: 3, biz_rag_document: 5, biz_rag_chunk: 42 },
+      unknownTables: ['biz_rag_unknown'],
+      missingTables: ['biz_rag_message'],
+    }
+    if (!dry) res.restored = 50
+    return res
+  } },
 ])

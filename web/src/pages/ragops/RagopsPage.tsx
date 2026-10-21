@@ -34,7 +34,6 @@ import {
   useGuardCheck,
   useGuardPolicies,
   usePushSubscriptions,
-  useSavePushSubscription,
   useTestPushSubscription,
   useRunBatchJob,
   useRunEval,
@@ -54,6 +53,7 @@ import {
 import { AlertRuleDialog, BatchJobDialog, EvalCaseDialog, EvalSetDialog, GapDialog, GuardPolicyDialog, PushSubscriptionDialog } from './ragopsDialogs'
 import AutoRagTab from './autoragTab'
 import DemoTab from './demoTab'
+import MaintenanceTab from './maintenanceTab'
 
 function Empty({ text }: { text: string }) {
   return <div className="py-6 text-center text-sm text-muted-foreground">{text}</div>
@@ -773,6 +773,7 @@ export default function RagopsPage() {
           <TabsTrigger value="guard">{t('ragops.tabs.guard')}</TabsTrigger>
           <TabsTrigger value="autorag">{t('ragops.tabs.autorag')}</TabsTrigger>
           <TabsTrigger value="demo">{t('ragops.demo.title')}</TabsTrigger>
+          <TabsTrigger value="maintenance">{t('ragops.tabs.maintenance')}</TabsTrigger>
         </TabsList>
         <TabsContent value="eval"><EvalTab /></TabsContent>
         <TabsContent value="usage"><UsageTab /></TabsContent>
@@ -782,6 +783,7 @@ export default function RagopsPage() {
         <TabsContent value="guard"><GuardTab /></TabsContent>
         <TabsContent value="autorag"><AutoRagTab /></TabsContent>
         <TabsContent value="demo"><DemoTab /></TabsContent>
+        <TabsContent value="maintenance"><MaintenanceTab /></TabsContent>
               <TabsContent value="push"><PushTab /></TabsContent>
       </Tabs>
     </PageContainer>

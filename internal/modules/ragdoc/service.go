@@ -14,6 +14,7 @@ import (
 	"nextrag--git/internal/modules/ragmodel"
 	"nextrag--git/internal/ragcrypto"
 	"nextrag--git/internal/ragengine"
+	"nextrag--git/internal/ragmetrics"
 	"nextrag--git/internal/ragstore"
 	"nextrag--git/pkg/idgen"
 )
@@ -171,6 +172,7 @@ func (s *Service) Save(ctx context.Context, id idgen.ID, f Form) (*View, error) 
 			DatasetID: datasetID, DocID: m.ID.String(), Name: m.Title,
 			Filename: m.Filename, ContentType: m.ContentType, Data: data,
 		})
+		ragmetrics.Ingest(ierr == nil)
 		if ierr != nil {
 			m.Status = ragengine.StatusFailed
 			m.LastError = ierr.Error()

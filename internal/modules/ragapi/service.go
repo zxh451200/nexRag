@@ -12,6 +12,7 @@ import (
 	"nextrag--git/core/response"
 	"nextrag--git/core/tenant"
 	"nextrag--git/internal/modules/ragmodel"
+	"nextrag--git/internal/ragmetrics"
 	"nextrag--git/internal/ragusage"
 	"nextrag--git/pkg/idgen"
 )
@@ -161,19 +162,28 @@ func (s *Service) Authenticate(ctx context.Context, bearer string) (*APIKey, con
 	var k APIKey
 	err := s.db.WithContext(tenant.Skip(ctx)).Where("key_hash = ?", sha256hex(bearer)).First(&k).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
+		ragmetrics.AuthDenied()
 		return nil, ctx, ErrKeyInvalid
 	}
 	if err != nil {
 		return nil, ctx, err
 	}
 	if !k.Enabled {
+		ragmetrics.AuthDenied()
 		return nil, ctx, ErrKeyDisabled
 	}
 	if k.ExpireAt != nil && k.ExpireAt.Before(nowUTC()) {
+		ragmetrics.AuthDenied()
 		return nil, ctx, ErrKeyExpired
 	}
 	tctx := tenant.With(ctx, k.TenantID)
 	return &k, tctx, nil
+}
+
+// denyQuota 集中记录「配额拒绝」埋点并返回哨兵错误（单点埋点，调用点保持简洁）。
+func denyQuota() error {
+	ragmetrics.QuotaRejected()
+	return ErrQuotaExceeded
 }
 
 // checkQuota 校验每日上限：
@@ -188,7 +198,7 @@ func (s *Service) checkQuota(ctx context.Context, k *APIKey, userRef string) err
 	userRef = strings.TrimSpace(userRef)
 	keyReq, keyTok := keyUsedToday(k, today)
 	if k.QuotaDaily > 0 && keyReq >= int64(k.QuotaDaily) {
-		return ErrQuotaExceeded
+		return denyQuota()
 	}
 	var quotas []Quota
 	if err := s.db.WithContext(ctx).Where("enabled = ?", true).Find(&quotas).Error; err != nil {
@@ -242,10 +252,10 @@ func (s *Service) checkQuota(ctx context.Context, k *APIKey, userRef string) err
 			continue
 		}
 		if q.DailyRequests > 0 && usedReq >= q.DailyRequests {
-			return ErrQuotaExceeded
+			return denyQuota()
 		}
 		if q.DailyTokens > 0 && usedTok >= q.DailyTokens {
-			return ErrQuotaExceeded
+			return denyQuota()
 		}
 	}
 	return nil

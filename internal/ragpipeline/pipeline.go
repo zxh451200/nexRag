@@ -26,6 +26,7 @@ import (
 	"nextrag--git/internal/ragdoclive"
 	"nextrag--git/internal/ragengine"
 	"nextrag--git/internal/ragllm"
+	"nextrag--git/internal/ragmetrics"
 	"nextrag--git/internal/ragtext"
 	"nextrag--git/pkg/idgen"
 )
@@ -312,6 +313,7 @@ func retrieveFused(ctx context.Context, db *gorm.DB, eng ragengine.Engine, datas
 // retrieveQueries 对 queries 逐条检索，按分块 id 去重、保留最高分，按分数降序融合，
 // 再剔除过期文档、截断到 TopK。供首轮融合检索与 Agentic 迭代检索复用。
 func retrieveQueries(ctx context.Context, db *gorm.DB, eng ragengine.Engine, datasets, queries []string, req Request) ([]Citation, error) {
+	ragmetrics.Retrieve()
 	topK := req.TopK
 	if topK <= 0 {
 		topK = defaultTopK
@@ -576,6 +578,7 @@ func finalize(a *Answer, u Understanding, confidence float64) *Answer {
 	a.Intent = u.Intent
 	a.Rewritten = u.Rewritten
 	a.Confidence = clamp01(confidence)
+	ragmetrics.Chat(a.Mode == ModeNoEvidence, len(a.Citations))
 	return a
 }
 

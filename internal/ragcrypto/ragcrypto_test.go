@@ -7,6 +7,8 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"math/big"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -273,5 +275,41 @@ func TestCurrentStatusAndSelfTest(t *testing.T) {
 	}
 	if !res.SM3.VectorOK || !res.SM4.VectorOK || !res.SM4.RoundTrip || !res.SM2.Verified || !res.SM2.TamperRejected {
 		t.Fatalf("自检分项异常: %+v", res)
+	}
+}
+
+// TestMasterKeyFileFallback 覆盖未设 NEXRAG_CRYPTO_KEY 时的密钥文件分支：自动生成 32 字节 hex、可复用、明文不落盘。
+func TestMasterKeyFileFallback(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nexrag-sm4.key")
+	t.Setenv(EnvCipher, "sm4")
+	t.Setenv(EnvKey, "")
+	t.Setenv(EnvKeyFile, path)
+	ResetKeyCache()
+	defer ResetKeyCache()
+
+	enc, err := Encrypt("file-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(enc, CipherPrefix) {
+		t.Fatalf("期望 sm4 前缀，得到 %q", enc)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("密钥文件应被自动生成: %v", err)
+	}
+	if n := len(strings.TrimSpace(string(raw))); n != 64 {
+		t.Fatalf("密钥文件应为 32 字节 hex（64 字符），实际 %d: %q", n, string(raw))
+	}
+	if strings.Contains(string(raw), "file-secret") {
+		t.Fatal("密钥文件不得包含明文")
+	}
+	if st := CurrentStatus(); st.KeySource != "file" {
+		t.Fatalf("keySource=%q, 期望 file", st.KeySource)
+	}
+	// 清缓存后再解同一密文，验证复用同一密钥文件。
+	ResetKeyCache()
+	if got, err := Decrypt(enc); err != nil || got != "file-secret" {
+		t.Fatalf("密钥文件复用失败: %q %v", got, err)
 	}
 }

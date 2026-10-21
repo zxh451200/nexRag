@@ -453,7 +453,7 @@ func (s *Service) askPublic(ctx context.Context, token, question string, onDelta
 	ab := s.chooseVariant(tctx, app.ID)
 	systemPrompt, topk, wfID := abApply(ab.Config, app.SystemPrompt, app.TopK, app.WorkflowID)
 
-	if app.Mode == ModeWorkflow && wfID != 0 {
+	if resolveMode(app.Mode, wfID) == ModeWorkflow {
 		if res, werr := ragorch.NewService(s.db).RunOnce(tctx, wfID, question); werr == nil && strings.TrimSpace(res.Answer) != "" {
 			label := s.defaultLabel(tctx)
 			content := res.Answer

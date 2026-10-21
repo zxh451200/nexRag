@@ -10,6 +10,7 @@ import type {
   SyncSource,
   SyncSourceForm,
   TagForm,
+  UploadInitRequest,
 } from './api'
 
 const T = '2025-03-01T10:00:00.000Z'
@@ -43,6 +44,18 @@ const find = (id: string) => items.find((x) => x.id === id) ?? mockError(404, 'N
 const findQaPair = (id: string) => qaPairs.find((x) => x.id === id) ?? mockError(404, 'Not found')
 const findAnnotation = (id: string) => annotations.find((x) => x.id === id) ?? mockError(404, 'Not found')
 const findSyncSource = (id: string) => syncSources.find((x) => x.id === id) ?? mockError(404, 'Not found')
+
+// 分片上传会话（前端 mock 无请求/响应头，故用累计字节数模拟 offset）
+interface MockUpload {
+  kbId: string
+  title: string
+  filename: string
+  contentType: string
+  length: number
+  offset: number
+}
+const uploads: Record<string, MockUpload> = {}
+const findUpload = (id: string) => uploads[id] ?? mockError(404, 'Not found')
 // autoTagsFor 是前端 mock 的启发式标签（与后端 autotag 行为类似，仅用于演示）。
 function autoTagsFor(title: string): string[] {
   const t = title.toLowerCase()
@@ -334,5 +347,63 @@ defineMock([
       syncSources = syncSources.map((x) => (x.id === cur.id ? next : x))
       return next
     },
+  },
+
+  // ---- 大文件分片上传 ----
+  {
+    method: 'POST',
+    url: '/ragdocs/upload-init',
+    handler: ({ body }) => {
+      const f = body as UploadInitRequest
+      const uploadId = `up-${genId()}`
+      uploads[uploadId] = { kbId: f.kbId, title: f.title, filename: f.filename, contentType: f.contentType, length: f.size, offset: 0 }
+      return { uploadId, expiresIn: 3600 }
+    },
+  },
+  {
+    // PATCH/HEAD 不在 MockMethod 联合类型内，运行时按大写方法名匹配即可
+    method: 'PATCH' as never,
+    url: '/ragdocs/upload/:uploadId',
+    handler: ({ params, body }) => {
+      const up = findUpload(params.uploadId)
+      const size = typeof (body as Blob | undefined)?.size === 'number' ? (body as Blob).size : 0
+      up.offset = Math.min(up.length, up.offset + size)
+      const done = up.offset >= up.length
+      let documentId = ''
+      if (done) {
+        const now = new Date().toISOString()
+        documentId = genId()
+        const row: Ragdoc = { id: documentId, kbId: up.kbId, title: up.title || up.filename, filename: up.filename, contentType: up.contentType, size: up.length, contentHash: 'upload', version: 1, engineDocId: `doc-${documentId}`, status: 'running', progress: 0.1, chunkCount: 0, enabled: true, lastError: '', expireAt: null, createdAt: now, updatedAt: now }
+        items = [row, ...items]
+        delete uploads[params.uploadId]
+      }
+      return { offset: up.offset, done, documentId }
+    },
+  },
+  {
+    method: 'HEAD' as never,
+    url: '/ragdocs/upload/:uploadId',
+    handler: ({ params }) => {
+      const up = findUpload(params.uploadId)
+      return { offset: up.offset, length: up.length }
+    },
+  },
+  {
+    method: 'DELETE',
+    url: '/ragdocs/upload/:uploadId',
+    handler: ({ params }) => {
+      delete uploads[params.uploadId]
+      return null
+    },
+  },
+
+  // ---- 文档下载 ----
+  {
+    method: 'GET',
+    url: '/ragdocs/:id/download',
+    handler: ({ params }) => ({
+      url: URL.createObjectURL(new Blob([`mock download: ${find(params.id).title}`], { type: 'text/plain' })),
+      expiresIn: 300,
+    }),
   },
 ])

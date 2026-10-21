@@ -4,5 +4,27 @@
     "disabled": "禁用",
     "copy": "复制",
     "copySuccess": "已复制"
+  },
+  "ragdoc": {
+    "action": {
+      "download": "下载",
+      "downloadFailed": "获取下载链接失败"
+    },
+    "upload": {
+      "action": "分片上传",
+      "title": "分片上传文档",
+      "description": "大文件按 1 MiB 分片顺序上传，中断后可从断点续传",
+      "start": "开始上传",
+      "cancel": "取消上传",
+      "retry": "重试",
+      "resume": "续传",
+      "titlePlaceholder": "默认使用文件名",
+      "fileSelected": "已选择：{{name}}",
+      "progress": "上传进度 {{percent}}%",
+      "chunks": "已上传 {{done}}/{{total}} 片",
+      "done": "上传完成",
+      "success": "文档上传完成",
+      "failed": "上传失败"
+    }
   }
 }

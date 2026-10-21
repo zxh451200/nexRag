@@ -34,7 +34,9 @@ func (n *Native) Name() string { return "native" }
 func (n *Native) Capabilities(context.Context) Capabilities {
 	// HybridSearch 如实反映：只有注入了可用 embedding 客户端时才声称支持「向量 + 关键词」混合检索。
 	// GraphRAG 如实反映开关：默认关闭为 false；开启后由启发式词项共现图提供图谱增强（无图时检索自动回退，不影响结果）。
-	return Capabilities{HybridSearch: n.cfg.Embedder != nil, Rerank: true, GraphRAG: n.cfg.GraphRAG, ChunkEdit: true}
+	// Multimodal 如实反映：native 已支持「表格」结构化抽取（见 native_extract.go）；
+	// 图片 OCR / 图表理解需外部视觉模型，本轮未做。
+	return Capabilities{HybridSearch: n.cfg.Embedder != nil, Rerank: true, GraphRAG: n.cfg.GraphRAG, ChunkEdit: true, Multimodal: true}
 }
 
 func (n *Native) ready() error {
@@ -184,9 +186,12 @@ func (n *Native) Ingest(ctx context.Context, req IngestRequest) (IngestResult, e
 		return IngestResult{}, dbErr(err)
 	}
 	parts := splitText(toText(req.Data), ds.ChunkTokenNum)
+	// 表格抽取（HTML / Markdown 管道表 / CSV-TSV）：仅在解析出表格时追加，无表格时行为与以前完全一致。
+	tables := extractTables(req.Filename, req.ContentType, sourceText(req.Data))
+	chunkCount := len(parts) + len(tables)
 	status := StatusDone
 	msg := ""
-	if len(parts) == 0 {
+	if chunkCount == 0 {
 		status = StatusFailed
 		msg = "no extractable text"
 	}
@@ -197,17 +202,17 @@ func (n *Native) Ingest(ctx context.Context, req IngestRequest) (IngestResult, e
 	doc := engineDocument{
 		DatasetID: int64(dsID), BizDocID: strings.TrimSpace(req.DocID), Name: req.Name,
 		Filename: req.Filename, ContentType: req.ContentType,
-		Status: status, Progress: 1, ChunkCount: len(parts), LastError: msg,
+		Status: status, Progress: 1, ChunkCount: chunkCount, LastError: msg,
 	}
 	doc.ID = docID
 	err := db.Transaction(func(tx *gorm.DB) error {
 		if cerr := tx.Create(&doc).Error; cerr != nil {
 			return dbErr(cerr)
 		}
-		if len(parts) == 0 {
+		if chunkCount == 0 {
 			return nil
 		}
-		rows := make([]engineChunk, 0, len(parts))
+		rows := make([]engineChunk, 0, chunkCount)
 		for i, p := range parts {
 			cid, cerr := idgen.Next()
 			if cerr != nil {
@@ -216,6 +221,19 @@ func (n *Native) Ingest(ctx context.Context, req IngestRequest) (IngestResult, e
 			rows = append(rows, engineChunk{
 				PlatformModel: database.PlatformModel{ID: cid},
 				DatasetID:     int64(dsID), DocumentID: int64(docID), Index: i, Content: p, Enabled: true,
+			})
+		}
+		// 表格块：每个 TableBlock 追加为 1 个分块，序号紧接常规分块之后。
+		// native 的块结构（engineChunk）没有 metadata 字段，故在 content 前加约定前缀 [表格] 标记来源。
+		for j, tb := range tables {
+			cid, cerr := idgen.Next()
+			if cerr != nil {
+				return dbErr(cerr)
+			}
+			rows = append(rows, engineChunk{
+				PlatformModel: database.PlatformModel{ID: cid},
+				DatasetID:     int64(dsID), DocumentID: int64(docID), Index: len(parts) + j,
+				Content: tableChunkPrefix + tb.Text, Enabled: true,
 			})
 		}
 		return dbErr(tx.Create(&rows).Error)

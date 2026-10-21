@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from '@/framework/request/http'
+import { api, http } from '@/framework/request/http'
 import type { Page, PageQuery } from '@/framework/request/types'
 
 export interface Ragdoc {
@@ -329,5 +329,83 @@ export function useRunSyncSource() {
   return useMutation({
     mutationFn: (id: string) => api.post<SyncSource>(`/ragdocs/sync-sources/${id}/run`),
     onSuccess: () => qc.invalidateQueries({ queryKey: SYNC_KEY }),
+  })
+}
+
+// ---------- 大文件分片上传 ----------
+
+/** 分片大小：1 MiB */
+export const UPLOAD_CHUNK_SIZE = 1024 * 1024
+
+export interface UploadInitRequest {
+  kbId: string
+  title: string
+  filename: string
+  contentType: string
+  size: number
+  expireAt: string | null
+}
+
+export interface UploadInitResult {
+  uploadId: string
+  expiresIn: number
+}
+
+export interface UploadChunkResult {
+  offset: number
+  done: boolean
+  documentId: string
+}
+
+/** HEAD 查询到的上传进度（断点续传用） */
+export interface UploadStatus {
+  offset: number
+  length: number
+}
+
+export interface DownloadResult {
+  url: string
+  expiresIn: number
+}
+
+/** 发起分片上传，返回 uploadId */
+export function uploadInit(data: UploadInitRequest): Promise<UploadInitResult> {
+  return api.post<UploadInitResult>('/ragdocs/upload-init', data)
+}
+
+/** 顺序上传一个分片：请求体为原始字节，Upload-Offset 头带当前偏移量 */
+export function uploadChunk(uploadId: string, offset: number, chunk: Blob, signal?: AbortSignal): Promise<UploadChunkResult> {
+  return http
+    .patch<UploadChunkResult>(`/ragdocs/upload/${uploadId}`, chunk, {
+      headers: { 'Upload-Offset': String(offset), 'Content-Type': 'application/octet-stream' },
+      signal,
+    })
+    .then((r) => r.data)
+}
+
+/** 查询已上传偏移量（断点续传用，HEAD 读响应头） */
+export function uploadStatus(uploadId: string, signal?: AbortSignal): Promise<UploadStatus> {
+  return http.head<UploadStatus>(`/ragdocs/upload/${uploadId}`, { signal }).then((r) => {
+    const headers = r.headers as Record<string, string | string[] | undefined>
+    const offset = Number(headers['upload-offset'] ?? headers['Upload-Offset'])
+    const length = Number(headers['upload-length'] ?? headers['Upload-Length'])
+    // 部分环境（前端 mock）不返回响应头，退化为读取响应体
+    const body = (r.data ?? {}) as Partial<UploadStatus>
+    return {
+      offset: Number.isFinite(offset) ? offset : Number(body.offset) || 0,
+      length: Number.isFinite(length) ? length : Number(body.length) || 0,
+    }
+  })
+}
+
+/** 取消/清理未完成的分片上传 */
+export function uploadCancel(uploadId: string): Promise<unknown> {
+  return api.del(`/ragdocs/upload/${uploadId}`)
+}
+
+/** 取文档下载地址（一次性签名 URL） */
+export function useDownloadRagdoc() {
+  return useMutation({
+    mutationFn: (id: string) => api.get<DownloadResult>(`/ragdocs/${id}/download`, undefined, { silent: true }),
   })
 }

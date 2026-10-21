@@ -76,3 +76,29 @@ dataset / document / chunk 落在本库表 `biz_rag_engine_*`（迁移 `019_rage
 > Infinity 端口 `23817`、SeaweedFS S3 端口 `8333`、RAGFlow 端口 `9380`，以及镜像 tag
 > `infiniflow/ragflow:v0.20.0`、`infiniflow/infinity:v0.6.0`、`mysql:8.4`、`valkey/valkey:8`、`chrislusf/seaweedfs:3.80`
 > 均为**起步参考值**，生产上线前请按各项目官方文档锁定与所用版本一致的口径（含环境变量名 / 默认值），不要照抄。
+
+## 五、对象存储（文档原始 blob + 分片上传）
+
+默认 `NEXRAG_OBJSTORE_KIND=off`：文档只落库表 + 引擎，不额外存原始 blob（与历史行为一致）。
+需要「原始文件可回源下载 / 送 S3 / 大文件断点续传」时开启：
+
+| 变量 | 说明 | 示例 |
+| --- | --- | --- |
+| `NEXRAG_OBJSTORE_KIND` | `off`（默认）/ `local` / `s3` | `s3` |
+| `NEXRAG_OBJSTORE_LOCAL_DIR` | `local` 时的根目录 | `data/objects` |
+| `NEXRAG_OBJSTORE_ENDPOINT` | `s3` 端点（path-style，含协议） | `http://127.0.0.1:8333` |
+| `NEXRAG_OBJSTORE_REGION` / `NEXRAG_OBJSTORE_BUCKET` | 区域 / 桶 | `us-east-1` / `nexrag` |
+| `NEXRAG_OBJSTORE_ACCESS_KEY` / `NEXRAG_OBJSTORE_SECRET_KEY` / `NEXRAG_OBJSTORE_SESSION_TOKEN` | 凭证（只走环境变量，不入库） | `...` |
+| `NEXRAG_OBJSTORE_PREFIX` | key 前缀 | `rag/doc/` |
+| `NEXRAG_OBJSTORE_ALLOW_PRIVATE` | 允许私网 / 回环端点（自建本机对象存储） | `true` |
+
+S3 走**内置 AWS SigV4 签名**（path-style，不引入 SDK 依赖）；私网 / 回环地址默认被拒（SSRF 防护）。
+
+文档相关接口：
+
+- `POST /api/v1/ragdocs/upload-init` → 初始化分片上传
+- `PATCH|HEAD|DELETE /api/v1/ragdocs/upload/:uploadId` → 断点续传（`Upload-Offset` / `Upload-Length`）
+- `GET /api/v1/ragdocs/:id/download` → 预签名地址（或本地回源地址）
+- `GET /api/v1/ragdocs/:id/blob` → 本地实现时直接回源字节
+
+端到端契约：`pwsh -File internal/deploy/rag/tools/contract-objstore.ps1`（已纳入一键冒烟）。

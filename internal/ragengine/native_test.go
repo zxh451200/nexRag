@@ -30,12 +30,12 @@ func TestNativeCapabilities(t *testing.T) {
 	}
 	// 未注入 embedding：HybridSearch 必须如实为 false（检索会降级为纯关键词）。
 	plain := n.Capabilities(context.Background())
-	if plain.HybridSearch || !plain.Rerank || !plain.ChunkEdit {
+	if plain.HybridSearch || !plain.Rerank || !plain.ChunkEdit || !plain.Multimodal {
 		t.Fatalf("plain caps = %+v", plain)
 	}
-	// 注入可用 embedding 后 HybridSearch 才为 true。
+	// 注入可用 embedding 后 HybridSearch 才为 true；Multimodal（表格抽取）已支持，始终为 true。
 	withEmb := NewNative(Config{Embedder: &fakeEmbedder{dim: 4}}).Capabilities(context.Background())
-	if !withEmb.HybridSearch || !withEmb.Rerank || !withEmb.ChunkEdit {
+	if !withEmb.HybridSearch || !withEmb.Rerank || !withEmb.ChunkEdit || !withEmb.Multimodal {
 		t.Fatalf("embedding caps = %+v", withEmb)
 	}
 }

@@ -1,7 +1,7 @@
 # smoke-all.ps1 —— 一键全绿冒烟：构建并拉起 nexadmin-server + mockmodel，依次跑
 #   e2e-smoke.ps1（端到端能力）、contract-with-models.ps1 -Full（对外 API 契约 20/0 + 语音 6/0）、
 #   check-pages.ps1（前端逐页就绪度静态审计），跑完自动停进程并汇总。
-#   （另含 contract-dag/archive/trigger/sync/quota/batch/app-model/ragapi-admin/acl/chat/channel-api/ops/lifecycle 十三组端到端契约、check-pages 静态审计、license-audit 许可体检）
+#   （另含 contract-dag/archive/trigger/sync/quota/batch/app-model/ragapi-admin/acl/chat/channel-api/ops/lifecycle/objstore 十四组端到端契约、check-pages 静态审计、license-audit 许可体检）
 #
 # 前置：本机 MySQL（config/config.yaml 已指向）、go、pwsh7、node。无需 Docker / 无需外部大模型。
 # 用法：pwsh -File internal/deploy/rag/tools/smoke-all.ps1 [-ServerPort 18080] [-MockPort 19090] [-NoBuild]
@@ -68,6 +68,9 @@ try {
 
   Write-Host "`n=== 2. 启动 nexadmin-server ($Base) ===" -ForegroundColor Cyan
   $env:NEXADMIN_SERVER_PORT = "$ServerPort"
+  # 对象存储（本地实现）：让「文档落对象存储 + /download 回源」也被真实覆盖（纯本地目录，零外部依赖）。
+  if (-not $env:NEXRAG_OBJSTORE_KIND) { $env:NEXRAG_OBJSTORE_KIND = "local" }
+  if (-not $env:NEXRAG_OBJSTORE_LOCAL_DIR) { $env:NEXRAG_OBJSTORE_LOCAL_DIR = (Join-Path $root "data\objects") }
   Start-Process -FilePath $ServerExe -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput (Join-Path $env:TEMP "smoke-server.out.log") -RedirectStandardError (Join-Path $env:TEMP "smoke-server.err.log")
   if (-not (Wait-Http "$Base/api/v1/health" 40)) { throw "nexadmin-server 未就绪" }
   Write-Host "  server up"
@@ -130,6 +133,9 @@ try {
   Write-Host "`n=== 4n. contract-lifecycle.ps1 ===" -ForegroundColor Cyan
   & pwsh -File (Join-Path $PSScriptRoot "contract-lifecycle.ps1") -BaseUrl $Base -MockUrl $Mock
   $script:results += [pscustomobject]@{ Name = "contract-lifecycle"; Exit = $LASTEXITCODE }
+  Write-Host "`n=== 4o. contract-objstore.ps1 ===" -ForegroundColor Cyan
+  & pwsh -File (Join-Path $PSScriptRoot "contract-objstore.ps1") -BaseUrl $Base -MockUrl $Mock
+  $script:results += [pscustomobject]@{ Name = "contract-objstore"; Exit = $LASTEXITCODE }
   Write-Host "`n=== 5. check-pages.ps1（静态审计）===" -ForegroundColor Cyan
   & pwsh -File (Join-Path $PSScriptRoot "check-pages.ps1")
   $script:results += [pscustomobject]@{ Name = "check-pages"; Exit = $LASTEXITCODE }

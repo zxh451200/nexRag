@@ -42,6 +42,14 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 	r.DELETE("/ragdocs/:id", core.Perm("ragdoc:delete"), h.Delete)
 	r.DELETE("/ragdocs", core.Perm("ragdoc:delete"), h.DeleteBatch)
 
+	// 对象存储 + 分片上传（静态段 upload / upload-init 与 :id 参数段共存，gin 静态优先）
+	r.POST("/ragdocs/upload-init", core.Perm("ragdoc:edit"), audit("create"), h.UploadInit)
+	r.PATCH("/ragdocs/upload/:uploadId", core.Perm("ragdoc:edit"), audit("create"), h.UploadPatch)
+	r.HEAD("/ragdocs/upload/:uploadId", core.Perm("ragdoc:list"), h.UploadHead)
+	r.DELETE("/ragdocs/upload/:uploadId", core.Perm("ragdoc:edit"), audit("delete"), h.UploadDelete)
+	r.GET("/ragdocs/:id/download", core.Perm("ragdoc:list"), h.Download)
+	r.GET("/ragdocs/:id/blob", core.Perm("ragdoc:list"), h.Blob)
+
 	// 文档标签（静态段与 :id 段共存，gin 静态优先）
 	r.GET("/ragdocs/:id/tags", core.Perm("ragdoc:list"), h.ListTags)
 	r.POST("/ragdocs/:id/tags", core.Perm("ragdoc:edit"), audit("create"), h.AddTag)

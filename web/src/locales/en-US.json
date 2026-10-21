@@ -4,5 +4,27 @@
     "disabled": "Disabled",
     "copy": "Copy",
     "copySuccess": "Copied"
+  },
+  "ragdoc": {
+    "action": {
+      "download": "Download",
+      "downloadFailed": "Failed to get download link"
+    },
+    "upload": {
+      "action": "Chunked upload",
+      "title": "Chunked upload",
+      "description": "Large files are uploaded sequentially in 1 MiB chunks; an interrupted upload can be resumed",
+      "start": "Start upload",
+      "cancel": "Cancel upload",
+      "retry": "Retry",
+      "resume": "Resume",
+      "titlePlaceholder": "Defaults to the file name",
+      "fileSelected": "Selected: {{name}}",
+      "progress": "Progress {{percent}}%",
+      "chunks": "Uploaded {{done}}/{{total}} chunks",
+      "done": "Upload complete",
+      "success": "Document uploaded",
+      "failed": "Upload failed"
+    }
   }
 }

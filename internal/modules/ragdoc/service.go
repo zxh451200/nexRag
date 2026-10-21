@@ -15,25 +15,38 @@ import (
 	"nextrag--git/internal/modules/ragkb"
 	"nextrag--git/internal/modules/ragmodel"
 	"nextrag--git/internal/ragengine"
+	"nextrag--git/internal/ragstore"
 	"nextrag--git/pkg/idgen"
 )
 
 // Service 是文档业务层。
 type Service struct {
-	db     *gorm.DB
-	kbs    *ragkb.Service
-	models *ragmodel.Service
+	db      *gorm.DB
+	kbs     *ragkb.Service
+	models  *ragmodel.Service
+	store   ragstore.Store // 对象存储；Kind=off 时为 nil（降级为不落盘）
+	prefix  string         // 对象键前缀（来自 NEXRAG_OBJSTORE_PREFIX）
+	uploads *uploadStore   // 分片上传临时目录
 }
 
-// NewService 创建服务。
+// NewService 创建服务。对象存储按环境变量配置；未启用时 store 为 nil。
 func NewService(db *gorm.DB) *Service {
-	return &Service{db: db, kbs: ragkb.NewService(db), models: ragmodel.NewService(db)}
+	cfg := ragstore.FromEnv()
+	store, _ := ragstore.New(cfg)
+	return &Service{
+		db:      db,
+		kbs:     ragkb.NewService(db),
+		models:  ragmodel.NewService(db),
+		store:   store,
+		prefix:  cfg.Prefix,
+		uploads: newUploadStore(defaultUploadDir),
+	}
 }
 
 func toView(m *Document) View {
 	return View{
 		ID: m.ID, KBID: m.KBID, Title: m.Title, Filename: m.Filename, ContentType: m.ContentType,
-		Size: m.Size, ContentHash: m.ContentHash, Version: m.Version, EngineDocID: m.EngineDocID,
+		Size: m.Size, ContentHash: m.ContentHash, Version: m.Version, EngineDocID: m.EngineDocID, StorageKey: m.StorageKey,
 		Status: m.Status, Progress: m.Progress, ChunkCount: m.ChunkCount, Enabled: m.Enabled,
 		LastError: m.LastError, ExpireAt: m.ExpireAt, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
 	}
@@ -141,6 +154,9 @@ func (s *Service) Save(ctx context.Context, id idgen.ID, f Form) (*View, error) 
 	if err := s.db.WithContext(ctx).Create(&m).Error; err != nil {
 		return nil, err
 	}
+	// 对象存储可用时把原始字节落盘（key = prefix + ragdoc/<docID>/v1.bin）；
+	// 对象存储不可用时降级为不落盘（StorageKey 保持空），不阻断建档。
+	m.StorageKey = s.putBlob(ctx, m.ID, data)
 
 	switch {
 	case datasetID == "":
@@ -273,6 +289,14 @@ func (s *Service) Delete(ctx context.Context, ids []idgen.ID) error {
 			}
 			if datasetID, derr := s.kbs.EngineDatasetID(ctx, rows[i].KBID); derr == nil && datasetID != "" {
 				_ = eng.DeleteDocument(ctx, datasetID, rows[i].EngineDocID)
+			}
+		}
+	}
+	// 数据删除贯通：删除文档时同步清掉对象存储里的原始 blob（best-effort，失败不阻断删除）。
+	if s.store != nil {
+		for i := range rows {
+			if key := strings.TrimSpace(rows[i].StorageKey); key != "" {
+				_ = s.store.Delete(ctx, key)
 			}
 		}
 	}

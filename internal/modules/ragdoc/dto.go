@@ -17,6 +17,7 @@ type View struct {
 	ContentHash string     `json:"contentHash"`
 	Version     int        `json:"version"`
 	EngineDocID string     `json:"engineDocId"`
+	StorageKey  string     `json:"storageKey"`
 	Status      string     `json:"status"`
 	Progress    float64    `json:"progress"`
 	ChunkCount  int        `json:"chunkCount"`

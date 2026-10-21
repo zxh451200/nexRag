@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"nextrag--git/core/cache"
 	"nextrag--git/core/database"
@@ -508,19 +509,17 @@ func (s *Service) DeleteUsers(ctx context.Context, channelID idgen.ID, ids []idg
 
 // touchChannelUser 记录/刷新「渠道外部用户」（biz_rag_channel_user）最近一次出现：
 // 入站回调 upsert 后，管理面 GET /ragchannels/:id/users 才看得到真实用户。best-effort，失败不影响问答。
-// 该表只有普通索引（非唯一），故本实现是「先查后建」的尽力去重：并发同一用户可能短暂出现重复行。
+// 迁移 029 起 (tenant_id, channel_id, external_user_id) 是唯一索引，故这里用 upsert：
+// 并发同一外部用户也只会有一行（此前是「先查后建」，并发可能短暂重复）。
 func (s *Service) touchChannelUser(ctx context.Context, channelID idgen.ID, externalUser string) {
 	ext := strings.TrimSpace(externalUser)
 	if ext == "" || channelID == 0 {
 		return
 	}
-	var u User
-	err := s.db.WithContext(ctx).Where("channel_id = ? AND external_user_id = ?", int64(channelID), ext).First(&u).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		_ = s.db.WithContext(ctx).Create(&User{ChannelID: channelID, ExternalUserID: ext}).Error
-		return
-	}
-	if err == nil {
-		_ = s.db.WithContext(ctx).Model(&u).Update("updated_at", time.Now()).Error
-	}
+	u := User{ChannelID: channelID, ExternalUserID: ext}
+	u.UpdatedAt = time.Now()
+	_ = s.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "channel_id"}, {Name: "external_user_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"updated_at"}),
+	}).Create(&u).Error
 }

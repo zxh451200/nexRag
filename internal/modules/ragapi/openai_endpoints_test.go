@@ -322,3 +322,35 @@ func TestChatQuotaExceededErrorBody(t *testing.T) {
 		t.Fatalf("error.code = %s, want \"quota_exceeded\"", env.Error.Code)
 	}
 }
+
+// TestChatUnknownModelNotFound 显式指定未在本租户模型清单里的模型名 -> 404 model_not_found（OpenAI 语义）。
+// 清单为空（biz_rag_model 无 enabled 行）时只剩兜底默认名，故 "ghost-llm" 一定不在清单内。
+func TestChatUnknownModelNotFound(t *testing.T) {
+	svc, mock := newAPITestSvc(t)
+	e := newOpenAIRouter(NewHandler(svc))
+	expectAuthOK(mock, "", 0, "", 0)
+	mock.ExpectQuery("SELECT .* FROM `biz_rag_quota`").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectQuery("SELECT .* FROM `biz_rag_model`").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "tenant_id", "kind", "name", "model", "enabled", "created_at"}))
+	w := doAPI(t, e, http.MethodPost, "/v1/chat/completions", testAPIKey,
+		`{"model":"ghost-llm","messages":[{"role":"user","content":"你好"}]}`)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("code = %d, want 404 (%s)", w.Code, w.Body.String())
+	}
+	env := decodeAPIError(t, w)
+	if env.Error.Type != "invalid_request_error" || string(env.Error.Code) != `"model_not_found"` {
+		t.Fatalf("error = %s, want invalid_request_error/model_not_found", w.Body.String())
+	}
+}
+
+// TestChatEmptyModelStillOK 缺省 / 空模型名不做存在性校验（回落 Key / 默认模型），仍走正常问答路径。
+func TestChatEmptyModelStillOK(t *testing.T) {
+	svc, mock := newAPITestSvc(t)
+	e := newOpenAIRouter(NewHandler(svc))
+	expectAuthOK(mock, "", 0, "", 0)
+	mock.ExpectQuery("SELECT .* FROM `biz_rag_quota`").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	w := doAPI(t, e, http.MethodPost, "/v1/chat/completions", testAPIKey, `{"messages":[{"role":"user","content":"你好"}]}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("code = %d, want 200 (%s)", w.Code, w.Body.String())
+	}
+}

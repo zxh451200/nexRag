@@ -12,7 +12,8 @@
     "tabs": {
       "channels": "渠道",
       "bindings": "绑定",
-      "messages": "消息"
+      "messages": "消息",
+      "users": "外部用户"
     },
     "action": {
       "add": "新增渠道",
@@ -39,7 +40,9 @@
       "aesKey": "AESKey",
       "config": "扩展配置 (JSON)",
       "enabled": "启用",
-      "callbackUrl": "回调地址"
+      "callbackUrl": "回调地址",
+      "boundUser": "绑定用户",
+      "updatedAt": "更新时间"
     },
     "hint": {
       "secret": "加密存储；留空或保持 ******** 表示不修改",
@@ -49,7 +52,9 @@
     "validation": {
       "nameRequired": "名称不能为空",
       "configInvalid": "扩展配置不是合法的 JSON 对象",
-      "appIdRequired": "请填写应用 ID"
+      "appIdRequired": "请填写应用 ID",
+      "nicknameMax": "昵称不能超过 128 个字符",
+      "boundUserIdInvalid": "站内用户 ID 需为数字"
     },
     "binding": {
       "add": "新增绑定",
@@ -71,6 +76,16 @@
         "in": "入站",
         "out": "出站"
       }
+    },
+    "users": {
+      "externalUser": "外部用户 ID",
+      "nickname": "昵称",
+      "empty": "暂无外部用户",
+      "pickChannelHint": "请选择渠道后查看外部用户",
+      "searchPlaceholder": "搜索外部用户 ID 或昵称",
+      "edit": "编辑绑定",
+      "unbind": "解绑",
+      "boundUserHint": "留空表示解绑；只能填十进制数字"
     }
   }
 }

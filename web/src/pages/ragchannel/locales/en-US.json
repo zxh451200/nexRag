@@ -12,7 +12,8 @@
     "tabs": {
       "channels": "Channels",
       "bindings": "Bindings",
-      "messages": "Messages"
+      "messages": "Messages",
+      "users": "Users"
     },
     "action": {
       "add": "New channel",
@@ -39,7 +40,9 @@
       "aesKey": "AESKey",
       "config": "Config (JSON)",
       "enabled": "Enabled",
-      "callbackUrl": "Callback URL"
+      "callbackUrl": "Callback URL",
+      "boundUser": "Bound user",
+      "updatedAt": "Updated at"
     },
     "hint": {
       "secret": "Encrypted at rest; leave blank or keep ******** to keep the current value",
@@ -49,7 +52,9 @@
     "validation": {
       "nameRequired": "Name is required",
       "configInvalid": "Config must be a valid JSON object",
-      "appIdRequired": "App ID is required"
+      "appIdRequired": "App ID is required",
+      "nicknameMax": "Nickname must be at most 128 characters",
+      "boundUserIdInvalid": "Bound user ID must be numeric"
     },
     "binding": {
       "add": "New binding",
@@ -71,6 +76,16 @@
         "in": "In",
         "out": "Out"
       }
+    },
+    "users": {
+      "externalUser": "External user ID",
+      "nickname": "Nickname",
+      "empty": "No external users",
+      "pickChannelHint": "Select a channel to view external users",
+      "searchPlaceholder": "Search external user ID or nickname",
+      "edit": "Edit binding",
+      "unbind": "Unbind",
+      "boundUserHint": "Leave blank to unbind; numeric IDs only"
     }
   }
 }

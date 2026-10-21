@@ -8,12 +8,12 @@
 #   (B) 对外 /v1/*（API Key 鉴权，不是登录 token，头名 Authorization: Bearer <sk-...>）：
 #       错误码（无 Key/非法 Key 401、停用 Key 401 invalid_api_key、缺 scope 403 insufficient_scope、
 #       非法请求体 400）、真实语义（embeddings 64 维、字符串/数组输入、rerank 结果、chat 流式 SSE + 非流式
-#       结构与 finish_reason、无 KB 时的「依据不足」兜底、无 user 消息 400）。
+#       结构与 finish_reason、无 KB 时的「依据不足」兜底、无 user 消息 400、显式未知模型名 404 model_not_found（清单外模型拒绝，可用 `NEXRAG_RAGAPI_MODEL_PASSTHROUGH` 关闭））。
 #
 # 说明：本机无外部大模型 —— embeddings / rerank 走 mockmodel（-MockUrl）；chat 无需模型即可返回
 #       OpenAI 结构（无 KB 时按「依据不足」兜底，不编造）。出站发送的真实 IM 上游需账号，脚本内置一个
 #       极简 HTTP 打桩（-StubPort，纯 .NET TcpListener）以跑通「主动发送」成功路径；桩不可用时该项 SKIP。
-#       biz_rag_channel_user（渠道用户）当前无控制面 HTTP 接口，故不可覆盖（见脚本末尾 note）。
+#       biz_rag_channel_user（渠道外部用户）已有控制面接口：GET/POST/DELETE /ragchannels/:id/users(:userId)。
 #
 # 前置：① nexadmin-server 在 -BaseUrl（本机建议 18080/18087）；② 本机 MySQL 已配好（config/config.yaml）；
 #       ③（可选）mockmodel 在 -MockUrl：go run ./internal/deploy/rag/tools/mockmodel -addr 127.0.0.1:19091 -dim 64
@@ -57,6 +57,12 @@ function Del-W($u, $hd){ Invoke-WebRequest -Uri ($Api + $u) -Method Delete -Head
 function V1-Post($u, $o, $key){
   $b = if ($null -eq $o) { "{}" } else { $o | ConvertTo-Json -Depth 12 -Compress }
   $p = @{ Uri = ($V1 + $u); Method = "Post"; Body = $b; ContentType = "application/json"; SkipHttpErrorCheck = $true; TimeoutSec = 60 }
+  if ($key) { $p.Headers = @{ Authorization = "Bearer " + $key } }
+  Invoke-WebRequest @p
+}
+# 对外 /v1/* 的 GET（用于 /v1/models 取模型清单）。
+function V1-Get($u, $key){
+  $p = @{ Uri = ($V1 + $u); Method = "Get"; SkipHttpErrorCheck = $true; TimeoutSec = 60 }
   if ($key) { $p.Headers = @{ Authorization = "Bearer " + $key } }
   Invoke-WebRequest @p
 }
@@ -350,13 +356,19 @@ try {
     if ((St $rr) -eq 200 -and @($rrj.results).Count -ge 1 -and $null -ne $rrj.results[0].relevance_score) { Ok ("rerank 200：n=" + @($rrj.results).Count + " top.index=" + $rrj.results[0].index) } else { Bad "rerank 语义" ("status=" + (St $rr) + " body=" + $rr.Content) }
   } else { Skip "embeddings/rerank 真实语义：mockmodel 未就绪" }
 
-  $chat = V1-Post "/chat/completions" @{ model = "mock-llm"; messages = @(@{ role = "user"; content = "你好" }) } $keyAll
+  # 显式指定的模型名必须落在 GET /v1/models 清单内（否则 404 model_not_found），故先从清单取一个名字。
+  $mm = V1-Get "/models" $keyAll
+  $chatModel = "bge-m3"
+  if ((St $mm) -eq 200 -and @((J $mm).data).Count -ge 1) { $chatModel = [string](J $mm).data[0].id }
+  $chat = V1-Post "/chat/completions" @{ model = $chatModel; messages = @(@{ role = "user"; content = "你好" }) } $keyAll
   $chatj = J $chat
   if ((St $chat) -eq 200 -and [string]$chatj.object -eq "chat.completion" -and [string]$chatj.choices[0].message.role -eq "assistant" -and [string]$chatj.choices[0].finish_reason -eq "stop" -and (AsInt $chatj.usage.total_tokens) -gt 0) {
     $c = [string]$chatj.choices[0].message.content
     Ok ("chat 非流式 200：object=chat.completion finish=stop usage.total=" + (AsInt $chatj.usage.total_tokens) + " content=" + $c.Substring(0, [Math]::Min(12, $c.Length)))
   } else { Bad "chat 非流式语义" ("status=" + (St $chat) + " body=" + $chat.Content) }
 
+  $chatBad = V1-Post "/chat/completions" @{ model = ("ghost-" + $stamp); messages = @(@{ role = "user"; content = "你好" }) } $keyAll
+  if ((St $chatBad) -eq 404 -and [string](J $chatBad).error.code -eq "model_not_found") { Ok "未知模型名 /v1/chat/completions -> 404 model_not_found（OpenAI 语义）" } else { Bad "未知模型名应 404 model_not_found" ("status=" + (St $chatBad) + " body=" + $chatBad.Content) }
   $chatKnow = V1-Post "/chat/completions" @{ messages = @(@{ role = "user"; content = "请介绍公司的报销制度细节" }) } $keyAll
   if ((St $chatKnow) -eq 200 -and -not [string]::IsNullOrWhiteSpace([string](J $chatKnow).choices[0].message.content)) { Ok "chat 知识类问题(无 KB) -> 200 且「依据不足」兜底不编造" } else { Bad "chat 知识类兜底" ("status=" + (St $chatKnow) + " body=" + $chatKnow.Content) }
 
@@ -383,7 +395,7 @@ finally {
     foreach ($kid in $keyIds) { if ((St (Get-W ("/ragapis/keys/" + $kid) $H)) -ne 404) { $left++ } }
     if ($left -eq 0) { Ok "cleanup (0 leftover: channel/app/model/key 均 404)" } else { Bad "cleanup" ("仍有 " + $left + " 项残留") }
     Note "biz_rag_channel_message 为追加流水（无删除接口），本轮入站/出站行保留；按 channel 隔离，不影响后续运行。"
-    Note "biz_rag_channel_user 无控制面 HTTP 接口，本契约不覆盖。"
+    Note "biz_rag_channel_user 外部用户行保留（本轮不批量删：按渠道隔离，便于复查 upsert 结果）。"
   } catch { Bad "cleanup" $_.Exception.Message }
   if ($stub) {
     try {

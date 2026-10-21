@@ -39,7 +39,14 @@ func main() {
 	})
 
 	log.Printf("mockmodel listening on %s (dim=%d)", *addr, *dim)
-	if err := http.ListenAndServe(*addr, mux); err != nil {
+	s3 := newS3State()
+	root := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s3.handle(w, r) {
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+	if err := http.ListenAndServe(*addr, root); err != nil {
 		log.Fatal(err)
 	}
 }

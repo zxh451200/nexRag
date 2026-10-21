@@ -131,3 +131,57 @@ export function useMessageList(channelId?: string, query?: MessageQuery) {
     placeholderData: keepPreviousData,
   })
 }
+
+export interface ChannelUser {
+  id: string
+  channelId: string
+  externalUserId: string
+  nickname: string
+  boundUserId: string
+  createdAt: string
+  updatedAt: string
+}
+
+export type ChannelUserQuery = PageQuery & { keyword?: string }
+
+export interface ChannelUserForm {
+  boundUserId: string
+  nickname: string
+}
+
+export function useChannelUserList(channelId?: string, query?: ChannelUserQuery) {
+  return useQuery({
+    queryKey: [...KEY, 'users', channelId, query],
+    queryFn: () => api.get<Page<ChannelUser>>(`/ragchannels/${channelId}/users`, query),
+    enabled: !!channelId,
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useSaveChannelUser(channelId?: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, data }: { id: string; data: ChannelUserForm }) =>
+      api.put<ChannelUser>(`/ragchannels/${channelId}/users/${id}`, data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [...KEY, 'users'] }),
+  })
+}
+
+export function useDeleteChannelUser(channelId?: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api.del(`/ragchannels/${channelId}/users/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [...KEY, 'users'] }),
+  })
+}
+
+export function useDeleteChannelUsers(channelId?: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (ids: string[]) =>
+      ids.length === 1
+        ? api.del(`/ragchannels/${channelId}/users/${ids[0]}`)
+        : api.del(`/ragchannels/${channelId}/users`, { ids: ids.join(',') }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [...KEY, 'users'] }),
+  })
+}

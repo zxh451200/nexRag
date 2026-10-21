@@ -420,6 +420,33 @@ func (s *Service) Models(ctx context.Context) []ModelItem {
 	return out
 }
 
+// ModelPassthroughEnv 置为真值时关闭对外 /v1/chat/completions 的模型名存在性校验（把任意名字透传给上游网关）。
+const ModelPassthroughEnv = "NEXRAG_RAGAPI_MODEL_PASSTHROUGH"
+
+// ModelKnown 判断对外请求里显式指定的模型名是否属于本租户「可见模型清单」（与 GET /v1/models 同源判定）。
+// 空名视为已知（回落到 Key / 默认模型）；NEXRAG_RAGAPI_MODEL_PASSTHROUGH=true 时一律放行。
+func (s *Service) ModelKnown(ctx context.Context, model string) bool {
+	m := strings.TrimSpace(model)
+	if m == "" || envTrue(ModelPassthroughEnv) {
+		return true
+	}
+	for _, it := range s.Models(ctx) {
+		if it.ID == m {
+			return true
+		}
+	}
+	return false
+}
+
+// envTrue 解析「真值」环境变量（1/true/yes/on，大小写不敏感）。
+func envTrue(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
+}
+
 // defaultModelIDs 是未配置任何模型时的兜底清单：优先取 NEXRAG_* 环境变量里的模型名，
 // 否则用与 config/config.yaml `rag:` 段预留值一致的默认名；至少返回 1 条。
 func defaultModelIDs() []string {

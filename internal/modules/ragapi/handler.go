@@ -232,6 +232,10 @@ func (h *Handler) ChatCompletions(c *gin.Context) {
 		return
 	}
 	model := firstNonEmpty(body.Model, k.Model)
+	if body.Model != "" && !h.svc.ModelKnown(tctx, body.Model) {
+		openaiError(c, http.StatusNotFound, "invalid_request_error", "model_not_found", "unknown model: "+body.Model)
+		return
+	}
 	req := ragpipeline.Request{KBIDs: parseKBIDs(k.KBIDs), Question: question, History: history, SystemPrompt: system}
 	if body.Stream {
 		h.chatStream(c, tctx, k, body.User, model, req, body.StreamOptions != nil && body.StreamOptions.IncludeUsage)

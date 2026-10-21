@@ -1,7 +1,7 @@
 # smoke-all.ps1 —— 一键全绿冒烟：构建并拉起 nexadmin-server + mockmodel，依次跑
 #   e2e-smoke.ps1（端到端能力）、contract-with-models.ps1 -Full（对外 API 契约 20/0 + 语音 6/0）、
 #   check-pages.ps1（前端逐页就绪度静态审计），跑完自动停进程并汇总。
-#   （另含 contract-dag/archive/trigger/sync/quota/batch/app-model/ragapi-admin/acl/chat/channel-api/ops/lifecycle/objstore 十四组端到端契约、check-pages 静态审计、license-audit 许可体检）
+#   （另含 contract-dag/archive/trigger/sync/quota/batch/app-model/ragapi-admin/acl/chat/channel-api/ops/lifecycle/objstore/objstore-s3 十五组端到端契约、check-pages 静态审计、license-audit 许可体检）
 #
 # 前置：本机 MySQL（config/config.yaml 已指向）、go、pwsh7、node。无需 Docker / 无需外部大模型。
 # 用法：pwsh -File internal/deploy/rag/tools/smoke-all.ps1 [-ServerPort 18080] [-MockPort 19090] [-NoBuild]
@@ -136,6 +136,9 @@ try {
   Write-Host "`n=== 4o. contract-objstore.ps1 ===" -ForegroundColor Cyan
   & pwsh -File (Join-Path $PSScriptRoot "contract-objstore.ps1") -BaseUrl $Base -MockUrl $Mock
   $script:results += [pscustomobject]@{ Name = "contract-objstore"; Exit = $LASTEXITCODE }
+  Write-Host "`n=== 4p. contract-objstore-s3.ps1（真实 S3 端点：mockmodel path-style S3 + 预签名下载 + 删除贯通）===" -ForegroundColor Cyan
+  & pwsh -File (Join-Path $PSScriptRoot "contract-objstore-s3.ps1") -ServerExe $ServerExe -MockUrl $Mock
+  $script:results += [pscustomobject]@{ Name = "contract-objstore-s3"; Exit = $LASTEXITCODE }
   Write-Host "`n=== 5. check-pages.ps1（静态审计）===" -ForegroundColor Cyan
   & pwsh -File (Join-Path $PSScriptRoot "check-pages.ps1")
   $script:results += [pscustomobject]@{ Name = "check-pages"; Exit = $LASTEXITCODE }

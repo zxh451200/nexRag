@@ -102,3 +102,6 @@ S3 走**内置 AWS SigV4 签名**（path-style，不引入 SDK 依赖）；私�
 - `GET /api/v1/ragdocs/:id/blob` → 本地实现时直接回源字节
 
 端到端契约：`pwsh -File internal/deploy/rag/tools/contract-objstore.ps1`（已纳入一键冒烟）。
+
+真实 S3 端点端到端契约（用 mockmodel 的 path-style S3 假端点，自带第二个服务实例 + `NEXRAG_OBJSTORE_KIND=s3`，覆盖预签名下载与删除贯通）：
+`pwsh -File internal/deploy/rag/tools/contract-objstore-s3.ps1 -ServerExe <nexadmin-server.exe> -MockUrl http://127.0.0.1:19090`（已纳入一键冒烟 4p 组）。

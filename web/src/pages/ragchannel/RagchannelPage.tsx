@@ -25,8 +25,9 @@ import {
 } from './api'
 import { RagchannelFormDialog } from './RagchannelFormDialog'
 import { RagchannelBindingDialog } from './RagchannelBindingDialog'
+import { RagchannelUsersTab } from './RagchannelUsersTab'
 
-type TabKey = 'channels' | 'bindings' | 'messages'
+type TabKey = 'channels' | 'bindings' | 'messages' | 'users'
 
 export default function RagchannelPage() {
   const { t } = useTranslation()
@@ -40,6 +41,7 @@ export default function RagchannelPage() {
           <TabsTrigger value="channels">{t('ragchannel.tabs.channels')}</TabsTrigger>
           <TabsTrigger value="bindings">{t('ragchannel.tabs.bindings')}</TabsTrigger>
           <TabsTrigger value="messages">{t('ragchannel.tabs.messages')}</TabsTrigger>
+          <TabsTrigger value="users">{t('ragchannel.tabs.users')}</TabsTrigger>
         </TabsList>
         <TabsContent value="channels" className="flex flex-col gap-4">
           <ChannelsTab />
@@ -49,6 +51,9 @@ export default function RagchannelPage() {
         </TabsContent>
         <TabsContent value="messages" className="flex flex-col gap-4">
           <MessagesTab />
+        </TabsContent>
+        <TabsContent value="users" className="flex flex-col gap-4">
+          <RagchannelUsersTab />
         </TabsContent>
       </Tabs>
     </PageContainer>

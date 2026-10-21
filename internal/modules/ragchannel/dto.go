@@ -94,3 +94,28 @@ type SendForm struct {
 	To   string `json:"to" binding:"required,max=128"`
 	Text string `json:"text" binding:"required,max=4000"`
 }
+
+// UserView 是渠道外部用户（biz_rag_channel_user）的表示（ID 一律字符串）。
+type UserView struct {
+	ID             idgen.ID  `json:"id"`
+	ChannelID      idgen.ID  `json:"channelId"`
+	ExternalUserID string    `json:"externalUserId"`
+	Nickname       string    `json:"nickname"`
+	BoundUserID    idgen.ID  `json:"boundUserId"`
+	CreatedAt      time.Time `json:"createdAt"`
+	UpdatedAt      time.Time `json:"updatedAt"`
+}
+
+// UserForm 是外部用户维护（绑定）的请求体：PUT 语义，全量替换这两个可维护字段。
+type UserForm struct {
+	BoundUserID string `json:"boundUserId"`
+	Nickname    string `json:"nickname" binding:"max=128"`
+}
+
+// UserQuery 是渠道外部用户列表查询条件。
+type UserQuery struct {
+	ChannelID idgen.ID
+	Keyword   string
+	Page      int
+	PageSize  int
+}

@@ -186,11 +186,23 @@ func (h *Handler) DeleteQuota(c *gin.Context) {
 func (h *Handler) authFail(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, ErrKeyMissing), errors.Is(err, ErrKeyInvalid):
-		openaiError(c, http.StatusUnauthorized, "invalid api key", "invalid_request_error", "invalid_api_key")
-	case errors.Is(err, ErrKeyDisabled), errors.Is(err, ErrKeyExpired):
-		openaiError(c, http.StatusForbidden, err.Error(), "permission_error", "key_forbidden")
+		openaiError(c, http.StatusUnauthorized, "authentication_error", "invalid_api_key", "invalid api key")
+	case errors.Is(err, ErrKeyDisabled):
+		openaiError(c, http.StatusUnauthorized, "authentication_error", "invalid_api_key", "api key disabled")
+	case errors.Is(err, ErrKeyExpired):
+		openaiError(c, http.StatusUnauthorized, "authentication_error", "invalid_api_key", "api key expired")
 	default:
-		openaiError(c, http.StatusInternalServerError, "internal error", "api_error", "internal_error")
+		openaiError(c, http.StatusInternalServerError, "server_error", "internal_error", "internal error")
+	}
+}
+
+// Models GET /v1/models（匿名，Bearer key 鉴权）：按 OpenAI 语义列出可用模型。
+func (h *Handler) Models(c *gin.Context) {
+	if _, tctx, err := h.svc.Authenticate(c.Request.Context(), bearer(c)); err != nil {
+		h.authFail(c, err)
+		return
+	} else {
+		c.JSON(http.StatusOK, gin.H{"object": "list", "data": h.svc.Models(tctx)})
 	}
 }
 
@@ -202,32 +214,32 @@ func (h *Handler) ChatCompletions(c *gin.Context) {
 		return
 	}
 	if !hasScope(k.Scopes, ScopeChat) {
-		openaiError(c, http.StatusForbidden, "api key has no chat scope", "permission_error", "insufficient_scope")
+		openaiError(c, http.StatusForbidden, "authentication_error", "insufficient_scope", "api key has no chat scope")
 		return
 	}
 	var body chatRequest
 	if err := c.ShouldBindJSON(&body); err != nil {
-		openaiError(c, http.StatusBadRequest, "invalid request body", "invalid_request_error", "bad_request")
+		openaiError(c, http.StatusBadRequest, "invalid_request_error", "bad_request", "invalid request body")
 		return
 	}
 	if err := h.svc.checkQuota(tctx, k, body.User); err != nil {
-		openaiError(c, http.StatusTooManyRequests, "daily quota exceeded", "rate_limit_error", "quota_exceeded")
+		openaiError(c, http.StatusTooManyRequests, "rate_limit_error", "quota_exceeded", "daily quota exceeded")
 		return
 	}
 	question, history, system := splitMessages(body.Messages)
 	if question == "" {
-		openaiError(c, http.StatusBadRequest, "no user message", "invalid_request_error", "bad_request")
+		openaiError(c, http.StatusBadRequest, "invalid_request_error", "bad_request", "no user message")
 		return
 	}
 	model := firstNonEmpty(body.Model, k.Model)
 	req := ragpipeline.Request{KBIDs: parseKBIDs(k.KBIDs), Question: question, History: history, SystemPrompt: system}
 	if body.Stream {
-		h.chatStream(c, tctx, k, body.User, model, req)
+		h.chatStream(c, tctx, k, body.User, model, req, body.StreamOptions != nil && body.StreamOptions.IncludeUsage)
 		return
 	}
 	ans, err := ragpipeline.Ask(tctx, ragpipeline.Deps{DB: h.svc.db}, req)
 	if err != nil {
-		openaiError(c, http.StatusBadGateway, err.Error(), "api_error", "upstream_error")
+		openaiError(c, http.StatusInternalServerError, "server_error", "upstream_error", err.Error())
 		return
 	}
 	prompt, completion := ragusage.Estimate(question), ragusage.Estimate(ans.Content)
@@ -243,7 +255,7 @@ func (h *Handler) ChatCompletions(c *gin.Context) {
 	})
 }
 
-func (h *Handler) chatStream(c *gin.Context, ctx context.Context, k *APIKey, userRef, model string, req ragpipeline.Request) {
+func (h *Handler) chatStream(c *gin.Context, ctx context.Context, k *APIKey, userRef, model string, req ragpipeline.Request, includeUsage bool) {
 	w := c.Writer
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -266,16 +278,27 @@ func (h *Handler) chatStream(c *gin.Context, ctx context.Context, k *APIKey, use
 		return nil
 	})
 	if err != nil {
-		eb, _ := json.Marshal(gin.H{"error": gin.H{"message": err.Error(), "type": "api_error", "code": "upstream_error"}})
+		eb, _ := json.Marshal(openaiErrorBody("server_error", "upstream_error", err.Error()))
 		fmt.Fprintf(w, "data: %s\n\n", eb)
 		fmt.Fprint(w, "data: [DONE]\n\n")
 		w.Flush()
 		return
 	}
 	writeChunk("", "stop")
+	prompt, completion := ragusage.Estimate(req.Question), ragusage.Estimate(ans.Content)
+	if includeUsage {
+		// OpenAI stream_options.include_usage：在 [DONE] 之前补一个 choices 为空、带 usage 的 chunk。
+		b, _ := json.Marshal(gin.H{
+			"id": id, "object": "chat.completion.chunk", "created": created, "model": model,
+			"choices": []gin.H{},
+			"usage":   gin.H{"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": prompt + completion},
+		})
+		fmt.Fprintf(w, "data: %s\n\n", b)
+		w.Flush()
+	}
 	fmt.Fprint(w, "data: [DONE]\n\n")
 	w.Flush()
-	h.svc.recordUsage(ctx, k, userRef, model, ragusage.Estimate(req.Question), ragusage.Estimate(ans.Content))
+	h.svc.recordUsage(ctx, k, userRef, model, prompt, completion)
 }
 
 // Embeddings POST /v1/embeddings
@@ -286,31 +309,31 @@ func (h *Handler) Embeddings(c *gin.Context) {
 		return
 	}
 	if !hasScope(k.Scopes, ScopeEmbeddings) {
-		openaiError(c, http.StatusForbidden, "api key has no embeddings scope", "permission_error", "insufficient_scope")
+		openaiError(c, http.StatusForbidden, "authentication_error", "insufficient_scope", "api key has no embeddings scope")
 		return
 	}
 	var body embeddingRequest
 	if err := c.ShouldBindJSON(&body); err != nil {
-		openaiError(c, http.StatusBadRequest, "invalid request body", "invalid_request_error", "bad_request")
+		openaiError(c, http.StatusBadRequest, "invalid_request_error", "bad_request", "invalid request body")
 		return
 	}
 	if err := h.svc.checkQuota(tctx, k, body.User); err != nil {
-		openaiError(c, http.StatusTooManyRequests, "daily quota exceeded", "rate_limit_error", "quota_exceeded")
+		openaiError(c, http.StatusTooManyRequests, "rate_limit_error", "quota_exceeded", "daily quota exceeded")
 		return
 	}
 	inputs, err := parseEmbeddingInput(body.Input)
 	if err != nil || len(inputs) == 0 {
-		openaiError(c, http.StatusBadRequest, "input is required", "invalid_request_error", "bad_request")
+		openaiError(c, http.StatusBadRequest, "invalid_request_error", "bad_request", "input is required")
 		return
 	}
 	cfg, err := ragmodel.NewService(h.svc.db).EmbeddingConfig(tctx)
 	if err != nil {
-		openaiError(c, http.StatusServiceUnavailable, "embedding model not configured", "api_error", "model_not_configured")
+		openaiError(c, http.StatusNotFound, "invalid_request_error", "model_not_found", "embedding model not configured")
 		return
 	}
 	vecs, err := ragllm.New(cfg).Embed(tctx, inputs)
 	if err != nil {
-		openaiError(c, http.StatusBadGateway, err.Error(), "api_error", "upstream_error")
+		openaiError(c, http.StatusInternalServerError, "server_error", "upstream_error", err.Error())
 		return
 	}
 	data := make([]gin.H, len(vecs))
@@ -337,30 +360,30 @@ func (h *Handler) Rerank(c *gin.Context) {
 		return
 	}
 	if !hasScope(k.Scopes, ScopeRerank) {
-		openaiError(c, http.StatusForbidden, "api key has no rerank scope", "permission_error", "insufficient_scope")
+		openaiError(c, http.StatusForbidden, "authentication_error", "insufficient_scope", "api key has no rerank scope")
 		return
 	}
 	var body rerankRequest
 	if err := c.ShouldBindJSON(&body); err != nil {
-		openaiError(c, http.StatusBadRequest, "invalid request body", "invalid_request_error", "bad_request")
+		openaiError(c, http.StatusBadRequest, "invalid_request_error", "bad_request", "invalid request body")
 		return
 	}
 	if err := h.svc.checkQuota(tctx, k, body.User); err != nil {
-		openaiError(c, http.StatusTooManyRequests, "daily quota exceeded", "rate_limit_error", "quota_exceeded")
+		openaiError(c, http.StatusTooManyRequests, "rate_limit_error", "quota_exceeded", "daily quota exceeded")
 		return
 	}
 	if strings.TrimSpace(body.Query) == "" || len(body.Documents) == 0 {
-		openaiError(c, http.StatusBadRequest, "query and documents are required", "invalid_request_error", "bad_request")
+		openaiError(c, http.StatusBadRequest, "invalid_request_error", "bad_request", "query and documents are required")
 		return
 	}
 	cfg, err := ragmodel.NewService(h.svc.db).RerankConfig(tctx)
 	if err != nil {
-		openaiError(c, http.StatusServiceUnavailable, "rerank model not configured", "api_error", "model_not_configured")
+		openaiError(c, http.StatusNotFound, "invalid_request_error", "model_not_found", "rerank model not configured")
 		return
 	}
 	hits, err := ragllm.New(cfg).Rerank(tctx, body.Query, body.Documents, body.TopN)
 	if err != nil {
-		openaiError(c, http.StatusBadGateway, err.Error(), "api_error", "upstream_error")
+		openaiError(c, http.StatusInternalServerError, "server_error", "upstream_error", err.Error())
 		return
 	}
 	results := make([]gin.H, len(hits))

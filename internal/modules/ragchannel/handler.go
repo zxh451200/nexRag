@@ -212,3 +212,92 @@ func (h *Handler) Send(c *gin.Context) {
 	}
 	respond(c, gin.H{"sent": true}, nil)
 }
+
+func paramUserID(c *gin.Context) (idgen.ID, bool) {
+	id, err := idgen.Parse(c.Param("userId"))
+	if err != nil || id == 0 {
+		response.Fail(c, response.BadRequest("error.bad_request"))
+		return 0, false
+	}
+	return id, true
+}
+
+// ListUsers GET /ragchannels/:id/users
+func (h *Handler) ListUsers(c *gin.Context) {
+	channelID, ok := paramID(c)
+	if !ok {
+		return
+	}
+	page, size := response.ParsePage(c)
+	q := UserQuery{
+		ChannelID: channelID,
+		Keyword:   strings.TrimSpace(c.Query("keyword")),
+		Page:      page,
+		PageSize:  size,
+	}
+	list, total, err := h.svc.ListUsers(c.Request.Context(), q)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.Page(c, list, total, page, size)
+}
+
+// GetUser GET /ragchannels/:id/users/:userId
+func (h *Handler) GetUser(c *gin.Context) {
+	channelID, ok := paramID(c)
+	if !ok {
+		return
+	}
+	userID, ok := paramUserID(c)
+	if !ok {
+		return
+	}
+	v, err := h.svc.GetUser(c.Request.Context(), channelID, userID)
+	respond(c, v, err)
+}
+
+// UpdateUser PUT /ragchannels/:id/users/:userId —— 维护绑定（站内用户 / 昵称）。
+func (h *Handler) UpdateUser(c *gin.Context) {
+	channelID, ok := paramID(c)
+	if !ok {
+		return
+	}
+	userID, ok := paramUserID(c)
+	if !ok {
+		return
+	}
+	var f UserForm
+	if !response.BindJSON(c, &f) {
+		return
+	}
+	v, err := h.svc.SaveUser(c.Request.Context(), channelID, userID, f)
+	respond(c, v, err)
+}
+
+// DeleteUser DELETE /ragchannels/:id/users/:userId
+func (h *Handler) DeleteUser(c *gin.Context) {
+	channelID, ok := paramID(c)
+	if !ok {
+		return
+	}
+	userID, ok := paramUserID(c)
+	if !ok {
+		return
+	}
+	respond(c, nil, h.svc.DeleteUser(c.Request.Context(), channelID, userID))
+}
+
+// DeleteUsers DELETE /ragchannels/:id/users?ids=1,2,3
+func (h *Handler) DeleteUsers(c *gin.Context) {
+	channelID, ok := paramID(c)
+	if !ok {
+		return
+	}
+	ids, ok := parseIDs(strings.Split(c.Query("ids"), ","))
+	if !ok || len(ids) == 0 {
+		response.Fail(c, response.BadRequest("error.bad_request"))
+		return
+	}
+	respond(c, nil, h.svc.DeleteUsers(c.Request.Context(), channelID, ids))
+}

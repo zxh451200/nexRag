@@ -53,6 +53,11 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 
 	r.GET("/ragchannels/:id/messages", core.Perm("ragchannel:list"), h.ListMessages)
 	r.POST("/ragchannels/:id/send", core.Perm("ragchannel:edit"), audit("ragchannel", "send"), h.Send)
+	r.GET("/ragchannels/:id/users", core.Perm("ragchannel:list"), h.ListUsers)
+	r.GET("/ragchannels/:id/users/:userId", core.Perm("ragchannel:list"), h.GetUser)
+	r.PUT("/ragchannels/:id/users/:userId", core.Perm("ragchannel:edit"), audit("ragchannel", "update"), h.UpdateUser)
+	r.DELETE("/ragchannels/:id/users/:userId", core.Perm("ragchannel:edit"), audit("ragchannel", "delete"), h.DeleteUser)
+	r.DELETE("/ragchannels/:id/users", core.Perm("ragchannel:delete"), audit("ragchannel", "delete"), h.DeleteUsers)
 
 	// 匿名回调：/api/v1/ragchannels/:id/callback/<provider>
 	d.Public.GET("/ragchannels/:id/callback/wecom", h.WecomVerify)

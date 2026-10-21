@@ -3,6 +3,7 @@ package ragapi
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 
 	"gorm.io/gorm"
@@ -10,6 +11,7 @@ import (
 
 	"nextrag--git/core/response"
 	"nextrag--git/core/tenant"
+	"nextrag--git/internal/modules/ragmodel"
 	"nextrag--git/internal/ragusage"
 	"nextrag--git/pkg/idgen"
 )
@@ -373,4 +375,59 @@ func (s *Service) SaveQuota(ctx context.Context, id idgen.ID, f QuotaForm) (*Quo
 // DeleteQuota 删除配额。
 func (s *Service) DeleteQuota(ctx context.Context, ids []idgen.ID) error {
 	return s.db.WithContext(ctx).Where("id IN ?", ids64(ids)).Delete(&Quota{}).Error
+}
+
+// --- 对外模型列表 ---
+
+// Models 返回对外可用的模型清单（OpenAI GET /v1/models 语义）。
+// 数据来源：biz_rag_model 中 enabled=true 且 kind ∈ {llm,embedding,rerank} 的记录，
+// 取 Model 字段（如 bge-m3）作为模型名，为空时回落 Name 字段。
+// 一个都没配时回落到内置默认清单（见 defaultModelIDs），保证永远至少返回 1 条、不返回 500。
+func (s *Service) Models(ctx context.Context) []ModelItem {
+	seen := make(map[string]struct{})
+	out := make([]ModelItem, 0, 4)
+	now := nowUTC().Unix()
+	kinds := []string{ragmodel.KindLLM, ragmodel.KindEmbedding, ragmodel.KindRerank}
+	var rows []ragmodel.Model
+	if err := s.db.WithContext(ctx).
+		Where("enabled = ? AND kind IN ?", true, kinds).
+		Order("kind ASC, id ASC").Find(&rows).Error; err == nil {
+		for i := range rows {
+			id := firstNonEmpty(rows[i].Model, rows[i].Name)
+			if id == "" {
+				continue
+			}
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			seen[id] = struct{}{}
+			created := rows[i].CreatedAt.Unix()
+			if created <= 0 {
+				created = now
+			}
+			out = append(out, ModelItem{ID: id, Object: "model", Created: created, OwnedBy: "nexrag"})
+		}
+	}
+	if len(out) == 0 {
+		for _, id := range defaultModelIDs() {
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			seen[id] = struct{}{}
+			out = append(out, ModelItem{ID: id, Object: "model", Created: now, OwnedBy: "nexrag"})
+		}
+	}
+	return out
+}
+
+// defaultModelIDs 是未配置任何模型时的兜底清单：优先取 NEXRAG_* 环境变量里的模型名，
+// 否则用与 config/config.yaml `rag:` 段预留值一致的默认名；至少返回 1 条。
+func defaultModelIDs() []string {
+	out := make([]string, 0, 5)
+	for _, k := range []string{"NEXRAG_LLM_MODEL", "NEXRAG_EMBEDDING_MODEL", "NEXRAG_RERANK_MODEL"} {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			out = append(out, v)
+		}
+	}
+	return append(out, "bge-m3", "bge-reranker-v2-m3")
 }

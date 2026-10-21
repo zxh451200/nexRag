@@ -368,6 +368,7 @@ func (s *Service) answer(ctx context.Context, ch *Channel, externalUser, content
 		Content: content, MsgID: msgID, Status: StatusReceived,
 	}
 	_ = s.db.WithContext(ctx).Create(in).Error
+	s.touchChannelUser(ctx, ch.ID, externalUser)
 
 	app, err := s.resolveApp(ctx, ch.ID)
 	if err != nil || app == nil {
@@ -395,4 +396,131 @@ func (s *Service) saveOut(ctx context.Context, ch *Channel, externalUser, answer
 		Content: answer, MsgID: msgID, Status: status, Reply: answer,
 	}
 	_ = s.db.WithContext(ctx).Create(out).Error
+}
+
+// ---- 渠道外部用户（biz_rag_channel_user）----
+
+func userView(u *User) UserView {
+	return UserView{
+		ID:             u.ID,
+		ChannelID:      u.ChannelID,
+		ExternalUserID: u.ExternalUserID,
+		Nickname:       u.Nickname,
+		BoundUserID:    u.BoundUserID,
+		CreatedAt:      u.CreatedAt,
+		UpdatedAt:      u.UpdatedAt,
+	}
+}
+
+// getUser 取某渠道下的外部用户：渠道不存在、或用户不属于该渠道一律 404，避免跨渠道越权。
+func (s *Service) getUser(ctx context.Context, channelID, userID idgen.ID) (*User, error) {
+	if _, err := s.get(ctx, channelID); err != nil {
+		return nil, err
+	}
+	var u User
+	err := s.db.WithContext(ctx).First(&u, "id = ? AND channel_id = ?", int64(userID), int64(channelID)).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, response.NotFound("error.not_found")
+	}
+	return &u, err
+}
+
+// ListUsers 分页列出某渠道的外部用户，支持按 external_user_id / nickname 模糊匹配。
+func (s *Service) ListUsers(ctx context.Context, q UserQuery) ([]UserView, int64, error) {
+	if _, err := s.get(ctx, q.ChannelID); err != nil {
+		return nil, 0, err
+	}
+	base := s.db.WithContext(ctx).Model(&User{}).Where("channel_id = ?", int64(q.ChannelID))
+	if kw := strings.TrimSpace(q.Keyword); kw != "" {
+		like := likeArg(kw)
+		base = base.Where("(external_user_id LIKE ? OR nickname LIKE ?)", like, like)
+	}
+	base = base.Session(&gorm.Session{})
+	var total int64
+	if err := base.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var rows []User
+	if err := base.Order("id DESC").Offset((q.Page - 1) * q.PageSize).Limit(q.PageSize).Find(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	out := make([]UserView, len(rows))
+	for i := range rows {
+		out[i] = userView(&rows[i])
+	}
+	return out, total, nil
+}
+
+// GetUser 返回某渠道下外部用户详情。
+func (s *Service) GetUser(ctx context.Context, channelID, userID idgen.ID) (*UserView, error) {
+	u, err := s.getUser(ctx, channelID, userID)
+	if err != nil {
+		return nil, err
+	}
+	v := userView(u)
+	return &v, nil
+}
+
+// SaveUser 维护外部用户绑定：可改绑定的站内用户 bound_user_id 与昵称 nickname。
+// boundUserId 为空表示解绑（写 0）；提供了但非法（非十进制）→ 400。
+func (s *Service) SaveUser(ctx context.Context, channelID, userID idgen.ID, f UserForm) (*UserView, error) {
+	var bound idgen.ID
+	if raw := strings.TrimSpace(f.BoundUserID); raw != "" {
+		id, err := idgen.Parse(raw)
+		if err != nil {
+			return nil, response.BadRequest("error.bad_request").WithMsg("invalid boundUserId")
+		}
+		bound = id
+	}
+	u, err := s.getUser(ctx, channelID, userID)
+	if err != nil {
+		return nil, err
+	}
+	u.Nickname = strings.TrimSpace(f.Nickname)
+	u.BoundUserID = bound
+	if err := s.db.WithContext(ctx).Save(u).Error; err != nil {
+		return nil, err
+	}
+	v := userView(u)
+	return &v, nil
+}
+
+// DeleteUser 解绑某渠道下的一条外部用户；不存在或不属于该渠道 → 404。
+func (s *Service) DeleteUser(ctx context.Context, channelID, userID idgen.ID) error {
+	if _, err := s.getUser(ctx, channelID, userID); err != nil {
+		return err
+	}
+	return s.db.WithContext(ctx).
+		Where("id = ? AND channel_id = ?", int64(userID), int64(channelID)).Delete(&User{}).Error
+}
+
+// DeleteUsers 批量解绑某渠道下的外部用户；渠道不存在 → 404。
+func (s *Service) DeleteUsers(ctx context.Context, channelID idgen.ID, ids []idgen.ID) error {
+	if _, err := s.get(ctx, channelID); err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return s.db.WithContext(ctx).
+		Where("channel_id = ? AND id IN ?", int64(channelID), ids64(ids)).Delete(&User{}).Error
+}
+
+// touchChannelUser 记录/刷新「渠道外部用户」（biz_rag_channel_user）最近一次出现：
+// 入站回调 upsert 后，管理面 GET /ragchannels/:id/users 才看得到真实用户。best-effort，失败不影响问答。
+// 该表只有普通索引（非唯一），故本实现是「先查后建」的尽力去重：并发同一用户可能短暂出现重复行。
+func (s *Service) touchChannelUser(ctx context.Context, channelID idgen.ID, externalUser string) {
+	ext := strings.TrimSpace(externalUser)
+	if ext == "" || channelID == 0 {
+		return
+	}
+	var u User
+	err := s.db.WithContext(ctx).Where("channel_id = ? AND external_user_id = ?", int64(channelID), ext).First(&u).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		_ = s.db.WithContext(ctx).Create(&User{ChannelID: channelID, ExternalUserID: ext}).Error
+		return
+	}
+	if err == nil {
+		_ = s.db.WithContext(ctx).Model(&u).Update("updated_at", time.Now()).Error
+	}
 }

@@ -2,7 +2,7 @@
 # 覆盖：
 #   ① 登录 POST /auth/login -> Bearer accessToken；
 #   ② API Key 生命周期：POST /ragapis/keys 一次性明文 sk-；GET 可读；PUT enabled=false 回显；停用后
-#      POST /api/v1/v1/chat/completions 被拒（403 key_forbidden，鉴权先于模型解析，不需真模型）；
+#      POST /api/v1/v1/chat/completions 被拒（401 invalid_api_key，鉴权先于模型解析，不需真模型）；
 #   ③ 轮换：新建 key B，明文与 A 不同且都 sk-；DELETE A 后 GET A 404；
 #   ④ 配额 CRUD：POST/GET 列表/GET 详情/PUT 回显 2/DELETE 后 404（refId 每轮唯一，避免跨轮残留）；
 #   ⑤ 负例：非法 scope -> 400；⑥ 用量 GET /ragapis/usage 200 且 rows/sum 可读；
@@ -72,7 +72,7 @@ try {
   $ua = Put-Json "/ragapis/keys/$keyAId" @{ name = ($keyName + "-A"); scopes = "chat"; kbIds = @(); quotaDaily = 100; enabled = $false }
   if ($ua.data.enabled -eq $false) { Ok "PUT key A enabled=false 回显 false" } else { Bad "PUT key A 期望回显 enabled=false" ($ua | ConvertTo-Json -Depth 8 -Compress) }
 
-  # 停用 key 调对外匿名端点：鉴权先于模型解析 -> 403 key_forbidden（无需真模型）。
+  # 停用 key 调对外匿名端点：鉴权先于模型解析 -> 401 invalid_api_key（无需真模型）。
   $kh = @{ Authorization = "Bearer " + $keyAPlain }
   $chat = Post-Raw "/v1/chat/completions" @{ model = "x"; messages = @(@{ role = "user"; content = "hi" }) } $kh
   $s = StatusOf $chat

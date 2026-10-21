@@ -52,6 +52,20 @@ if ($kFull.Status -ne 200 -or -not $kFull.Json.data.key) { Bad "create key(full)
   if ($str.Status -eq 200 -and $str.Raw -match '"delta"' -and $str.Raw -match '\[DONE\]') { Ok "chat stream: SSE delta + [DONE]" }
   else { Bad "chat stream 契约" ($str.Status.ToString() + " " + $str.Raw.Substring(0, [Math]::Min(200, $str.Raw.Length))) }
 
+  $strU = Req POST "$Api/v1/chat/completions" @{ model = ""; messages = @(@{ role = "user"; content = "你好" }); stream = $true; stream_options = @{ include_usage = $true } } $KH
+  $dl = @(($strU.Raw -split "`n") | Where-Object { $_ -match "^\s*data:" })
+  $lastD = if ($dl.Count -gt 0) { $dl[$dl.Count - 1] } else { "" }
+  $prevD = if ($dl.Count -gt 1) { $dl[$dl.Count - 2] } else { "" }
+  if ($strU.Status -eq 200 -and $lastD -match "\[DONE\]" -and $prevD -match "usage" -and $prevD -match '"choices"\s*:\s*\[\s*\]') { Ok "stream_options.include_usage=true: [DONE] 前有无 choices 的 usage chunk" }
+  else { Bad "include_usage=true 契约" ($strU.Status.ToString() + " " + $strU.Raw.Substring(0, [Math]::Min(200, $strU.Raw.Length))) }
+  $strN = Req POST "$Api/v1/chat/completions" @{ model = ""; messages = @(@{ role = "user"; content = "你好" }); stream = $true; stream_options = @{ include_usage = $false } } $KH
+  $noU = $true
+  foreach ($ln in ($strN.Raw -split "`n")) { if ($ln -match "usage") { $noU = $false } }
+  if ($strN.Status -eq 200 -and $noU) { Ok "include_usage=false: 不出现 usage chunk（行为不变）" } else { Bad "include_usage=false 应无 usage" ($strN.Status.ToString() + " " + $strN.Raw.Substring(0, [Math]::Min(200, $strN.Raw.Length))) }
+  $mdl = Req GET "$Api/v1/models" $null $KH
+  if ($mdl.Status -eq 200 -and $mdl.Json.object -eq "list" -and @($mdl.Json.data).Count -ge 1 -and $mdl.Json.data[0].id) { Ok ("GET /v1/models -> object=list 模型数=" + @($mdl.Json.data).Count) } else { Bad "GET /v1/models 契约" ($mdl.Status.ToString() + " " + $mdl.Raw) }
+  $mdlNo = Req GET "$Api/v1/models"
+  if ($mdlNo.Status -eq 401 -and $mdlNo.Json.error.type) { Ok "GET /v1/models 无 key -> 401 OpenAI 错误体" } else { Bad "GET /v1/models 无 key 应 401" ($mdlNo.Status.ToString() + " " + $mdlNo.Raw) }
   $emb = Req POST "$Api/v1/embeddings" @{ model = ""; input = @("alpha", "beta") } $KH
   if ($emb.Status -eq 200 -and $emb.Json.object -eq "list" -and $emb.Json.data.Count -eq 2 -and $emb.Json.data[0].embedding.Count -gt 0) {
     Ok ("embeddings: object=list dim=" + $emb.Json.data[0].embedding.Count)

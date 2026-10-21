@@ -20,10 +20,16 @@ type chatMessage struct {
 }
 
 type chatRequest struct {
-	Model    string        `json:"model"`
-	Messages []chatMessage `json:"messages"`
-	Stream   bool          `json:"stream"`
-	User     string        `json:"user"`
+	Model         string         `json:"model"`
+	Messages      []chatMessage  `json:"messages"`
+	Stream        bool           `json:"stream"`
+	User          string         `json:"user"`
+	StreamOptions *streamOptions `json:"stream_options"`
+}
+
+// streamOptions 对应 OpenAI 的 stream_options；当前仅支持 include_usage。
+type streamOptions struct {
+	IncludeUsage bool `json:"include_usage"`
 }
 
 type embeddingRequest struct {
@@ -40,9 +46,15 @@ type rerankRequest struct {
 	User      string   `json:"user"`
 }
 
-// openaiError 以 OpenAI 风格返回错误（{"error":{"message","type","code"}}）。
-func openaiError(c *gin.Context, status int, message, typ, code string) {
-	c.JSON(status, gin.H{"error": gin.H{"message": message, "type": typ, "code": code}})
+// openaiErrorBody 构造 OpenAI 风格错误体：{"error":{"message","type","param","code"}}。
+// 对外 /v1/* 的所有出错路径统一用它，保证错误结构与 OpenAI 对齐。
+func openaiErrorBody(typ, code, message string) gin.H {
+	return gin.H{"error": gin.H{"message": message, "type": typ, "param": nil, "code": code}}
+}
+
+// openaiError 以 OpenAI 风格返回错误，并设置对应 HTTP 状态码。
+func openaiError(c *gin.Context, status int, typ, code, message string) {
+	c.JSON(status, openaiErrorBody(typ, code, message))
 }
 
 // bearer 取 Authorization: Bearer <key> 里的明文 key。

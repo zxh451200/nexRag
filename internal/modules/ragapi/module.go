@@ -59,6 +59,7 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 
 	// 对外 OpenAI 兼容端点（匿名，Bearer key 鉴权）
 	pub := d.Public
+	pub.GET("/v1/models", h.Models)
 	pub.POST("/v1/chat/completions", h.ChatCompletions)
 	pub.POST("/v1/embeddings", h.Embeddings)
 	pub.POST("/v1/rerank", h.Rerank)

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -27,6 +28,8 @@ const (
 	defaultUploadDir = "data/rag-uploads"
 	// uploadExpiresIn 是 upload-init 声明的上传会话有效期（秒）。
 	uploadExpiresIn = 3600
+	// maxUploadBytes 是单次分片上传允许声明的最大字节数（512 MiB），超过即 400。
+	maxUploadBytes = 512 << 20
 	// downloadExpiresIn 是 /download 返回的下载地址有效期（秒）。
 	downloadExpiresIn = 3600
 	// downloadTTL 是对象存储预签名 URL 的实际有效期。
@@ -56,13 +59,53 @@ type UploadInitForm struct {
 }
 
 // uploadStore 管理上传临时文件（本模块磁盘目录，不新建数据库表）。
-type uploadStore struct{ dir string }
+type uploadStore struct {
+	dir string
+
+	mu    sync.Mutex             // 保护 locks
+	locks map[string]*uploadLock // uploadId -> 该上传的互斥锁（引用计数归零后回收）
+}
+
+// uploadLock 是单个 uploadId 的进程内互斥锁，带引用计数以便空闲时回收（避免 map 无限增长）。
+type uploadLock struct {
+	mu   sync.Mutex
+	refs int
+}
 
 func newUploadStore(dir string) *uploadStore {
 	if strings.TrimSpace(dir) == "" {
 		dir = defaultUploadDir
 	}
-	return &uploadStore{dir: dir}
+	return &uploadStore{dir: dir, locks: make(map[string]*uploadLock)}
+}
+
+// acquire 返回已加锁的该 uploadId 互斥锁；调用方必须在临界区结束后 release。
+func (u *uploadStore) acquire(id string) *uploadLock {
+	u.mu.Lock()
+	if u.locks == nil {
+		u.locks = make(map[string]*uploadLock)
+	}
+	lk := u.locks[id]
+	if lk == nil {
+		lk = &uploadLock{}
+		u.locks[id] = lk
+	}
+	lk.refs++
+	u.mu.Unlock()
+
+	lk.mu.Lock()
+	return lk
+}
+
+// release 解锁并递减引用计数；计数归零时从 map 删除，避免锁对象泄漏。
+func (u *uploadStore) release(id string, lk *uploadLock) {
+	lk.mu.Unlock()
+	u.mu.Lock()
+	lk.refs--
+	if lk.refs <= 0 {
+		delete(u.locks, id)
+	}
+	u.mu.Unlock()
 }
 
 func (u *uploadStore) partPath(id string) string { return filepath.Join(u.dir, id+".part") }
@@ -164,6 +207,47 @@ func (u *uploadStore) remove(id string) {
 	_ = os.Remove(u.metaPath(id))
 }
 
+// cleanupExpired 尽力清理 mtime 早于 ttl 之前的分片上传临时产物（.part / .json / .meta-*）。
+// best-effort：忽略所有错误，失败不影响调用方。
+func (u *uploadStore) cleanupExpired(now time.Time, ttl time.Duration) {
+	entries, err := os.ReadDir(u.dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if !isUploadArtifact(name) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		if now.Sub(info.ModTime()) > ttl {
+			_ = os.Remove(filepath.Join(u.dir, name))
+		}
+	}
+}
+
+// isUploadArtifact 判断目录项是否属于分片上传的临时产物：
+// <id>.part / <id>.json（id 必须是合法十六进制）或 saveMeta 落盘的 .meta-* 临时文件。
+func isUploadArtifact(name string) bool {
+	if strings.HasPrefix(name, ".meta-") {
+		return true
+	}
+	switch {
+	case strings.HasSuffix(name, ".part"):
+		return validUploadID(strings.TrimSuffix(name, ".part"))
+	case strings.HasSuffix(name, ".json"):
+		return validUploadID(strings.TrimSuffix(name, ".json"))
+	default:
+		return false
+	}
+}
+
 func newUploadID() (string, error) {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -246,9 +330,14 @@ func (s *Service) InitUpload(ctx context.Context, f UploadInitForm) (string, err
 	if err != nil || kbID == 0 {
 		return "", response.BadRequest("error.bad_request").WithMsg("invalid kbId")
 	}
+	if f.Size <= 0 || f.Size > maxUploadBytes {
+		return "", response.BadRequest("error.bad_request").WithMsg("invalid size")
+	}
 	if _, err := s.kbs.EngineDatasetID(ctx, kbID); err != nil {
 		return "", err // 知识库不存在 -> 404（其余错误原样上抛）
 	}
+	// 顺带清理过期的上传会话（best-effort：清理失败不影响本次 init）。
+	s.uploads.cleanupExpired(time.Now(), time.Duration(uploadExpiresIn)*time.Second)
 	id, err := newUploadID()
 	if err != nil {
 		return "", response.Internal().Wrap(err)
@@ -275,6 +364,10 @@ func (s *Service) AppendUpload(ctx context.Context, id string, offset int64, bod
 	if !validUploadID(id) {
 		return 0, false, "", response.NotFound("error.not_found")
 	}
+	// 同一 uploadId 串行化「读 offset -> 校验 -> 追加写」，避免并发 PATCH 交错写坏文件。
+	lk := s.uploads.acquire(id)
+	defer s.uploads.release(id, lk)
+
 	meta, err := s.uploads.loadMeta(id)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -353,6 +446,9 @@ func (s *Service) HeadUpload(id string) (int64, int64, error) {
 // DeleteUpload 清理未完成的分片上传（幂等：未知 uploadId 也返回 nil）。
 func (s *Service) DeleteUpload(id string) error {
 	if validUploadID(id) {
+		// 与 AppendUpload 串行化，避免删除与追加写并发。
+		lk := s.uploads.acquire(id)
+		defer s.uploads.release(id, lk)
 		s.uploads.remove(id)
 	}
 	return nil

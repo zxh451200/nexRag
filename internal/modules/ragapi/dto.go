@@ -82,3 +82,11 @@ type UsageResponse struct {
 	Rows []ragusage.Daily `json:"rows"`
 	Sum  ragusage.Sum     `json:"sum"`
 }
+
+// ModelItem 是对外 GET /v1/models 返回的单条模型（OpenAI 语义）。
+type ModelItem struct {
+	ID      string `json:"id"`
+	Object  string `json:"object"`
+	Created int64  `json:"created"`
+	OwnedBy string `json:"owned_by"`
+}

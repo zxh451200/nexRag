@@ -4,6 +4,7 @@
 
 对外接口挂在模块路由的 /v1 前缀下，而模块路由又挂在框架的 /api/v1 下，所以**最终前缀是 /api/v1/v1**：
 
+- GET `/api/v1/v1/models`
 - POST `/api/v1/v1/chat/completions`
 - POST `/api/v1/v1/embeddings`
 - POST `/api/v1/v1/rerank`
@@ -17,6 +18,15 @@
 
 ## 端点
 
+### models
+```bash
+curl https://<host>/api/v1/v1/models -H "Authorization: Bearer sk-xxxxxxxx"
+```
+返回 `{"object":"list","data":[{"id":"<模型名>","object":"model","created":<unix秒>,"owned_by":"nexrag"}]}`。
+
+模型来源：`biz_rag_model` 中 `enabled=true` 且 `kind ∈ {llm,embedding,rerank}` 记录的 `model` 字段（为空取 `name`）；
+一个都没配时回落到内置默认名（`bge-m3` / `bge-reranker-v2-m3`，可用 `NEXRAG_LLM_MODEL` / `NEXRAG_EMBEDDING_MODEL` / `NEXRAG_RERANK_MODEL` 覆盖），**始终至少返回 1 条**，不会 500。
+
 ### chat/completions
 ```bash
 curl https://<host>/api/v1/v1/chat/completions \
@@ -25,6 +35,7 @@ curl https://<host>/api/v1/v1/chat/completions \
 ```
 - 非流式：`{id,object:"chat.completion",model,choices:[{message:{role:"assistant",content},finish_reason}],usage:{prompt_tokens,completion_tokens,total_tokens}}`
 - 流式（`"stream":true`）：SSE，每段 `data: {"choices":[{"delta":{"content":"..."}}]}`，结束 `data: [DONE]`。
+- `"stream_options":{"include_usage":true}` 时，在 `data: [DONE]` 之前补一个 `choices` 为空数组、带 `usage:{prompt_tokens,completion_tokens,total_tokens}` 的 chunk（OpenAI 语义）；缺省或 `false` 时行为不变。
 - 内部用 `internal/ragpipeline`：Question 取最后一条 user message，KB 取 key 上配置的 `kb_ids`。
 
 ### embeddings
@@ -56,7 +67,14 @@ curl https://<host>/api/v1/v1/rerank \
 
 ## 错误
 
-OpenAI 风格 `{"error":{"message","type","code"}}`：401 invalid_api_key、403 insufficient_scope/key_forbidden、429 quota_exceeded、400 bad_request、502 upstream_error。
+OpenAI 风格 `{"error":{"message","type","param","code"}}`（`param` 恒为 `null`），HTTP 状态与 `type` 对齐：
+
+- 401 `authentication_error`：key 缺失 / 无效 / 停用 / 过期（code `invalid_api_key`）
+- 403 `authentication_error`：scope 不足（code `insufficient_scope`）
+- 400 `invalid_request_error`：请求非法（code `bad_request`）
+- 404 `invalid_request_error`：模型未配置 / 未知（code `model_not_found`）
+- 429 `rate_limit_error`：超每日配额（code `quota_exceeded`）
+- 500 `server_error`：上游异常（code `upstream_error`）
 
 ## 控制面（需登录，权限 ragapi:list/edit/delete）
 

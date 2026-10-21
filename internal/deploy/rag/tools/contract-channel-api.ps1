@@ -6,7 +6,7 @@
 #       **入站去重**（同 msgId 二次回调只落 1 条 in 流水）、消息流水、出站发送（缺凭据 400 / 上游不可达 400 +
 #       failed 流水 / 本机打桩上游 200 {sent:true} + out 流水 replied）、企微 URL 验证（无 token 原样回 echostr）。
 #   (B) 对外 /v1/*（API Key 鉴权，不是登录 token，头名 Authorization: Bearer <sk-...>）：
-#       错误码（无 Key/非法 Key 401、停用 Key 403 key_forbidden、缺 scope 403 insufficient_scope、
+#       错误码（无 Key/非法 Key 401、停用 Key 401 invalid_api_key、缺 scope 403 insufficient_scope、
 #       非法请求体 400）、真实语义（embeddings 64 维、字符串/数组输入、rerank 结果、chat 流式 SSE + 非流式
 #       结构与 finish_reason、无 KB 时的「依据不足」兜底、无 user 消息 400）。
 #
@@ -197,6 +197,13 @@ try {
   $gd = Get-W ("/ragchannels/" + $chId) $H
   if ((St $gd) -eq 200 -and [string](J $gd).data.id -eq $chId) { Ok "GET /ragchannels/:id 详情 200" } else { Bad "GET 渠道详情" ("status=" + (St $gd)) }
 
+  # 渠道外部用户管理面（biz_rag_channel_user）
+  $us = Get-W ("/ragchannels/" + $chId + "/users?page=1&pageSize=50") $H
+  if ((St $us) -eq 200 -and $null -ne (J $us).data.list) { Ok "GET /ragchannels/:id/users -> 200（列表可用）" } else { Bad "渠道用户列表" ("status=" + (St $us) + " body=" + $us.Content) }
+  $usNo = Get-W "/ragchannels/999999999999999999/users?page=1&pageSize=20" $H
+  if ((St $usNo) -eq 404) { Ok "未知渠道 users -> 404" } else { Bad "未知渠道 users 应 404" ("status=" + (St $usNo)) }
+  $usBad = Del-W ("/ragchannels/" + $chId + "/users") $H
+  if ((St $usBad) -eq 400) { Ok "渠道用户批量解绑缺 ids -> 400" } else { Bad "批量解绑缺 ids 应 400" ("status=" + (St $usBad)) }
   $upd = Put-J ("/ragchannels/" + $chId) @{ name = ($chName + "-u"); provider = "wecom"; appId = "wwcontract"; secret = "********"; enabled = $true; config = @{ apiBase = $StubBase } } $H
   if ($upd.code -eq 0 -and [string]$upd.data.name -eq ($chName + "-u")) { Ok "PUT 渠道改名生效" } else { Bad "PUT 渠道改名" ($upd | ConvertTo-Json -Depth 8 -Compress) }
   if ([string]$upd.data.secret -eq "********") { Ok "PUT 传打码值 secret 仍打码（不清空密钥）" } else { Bad "PUT 后 secret 应仍打码" ([string]$upd.data.secret) }
@@ -246,6 +253,11 @@ try {
   if ((St $ml) -eq 200) { $mfound = @( (J $ml).data.list | Where-Object { [string]$_.msgId -eq $msgId } ).Count }
   if ($mfound -eq 1) { Ok "GET /ragchannels/:id/messages(direction=in) 命中 1 条入站流水" } else { Bad "消息流水分页" ("count=" + $mfound) }
 
+  # 入站回调应 upsert 渠道外部用户（本模块此前只建表、无写入）
+  $us2 = Get-W ("/ragchannels/" + $chId + "/users?keyword=extuser1&page=1&pageSize=50") $H
+  $uhit = 0
+  if ((St $us2) -eq 200) { $uhit = @((J $us2).data.list | Where-Object { [string]$_.externalUserId -eq "extuser1" }).Count }
+  if ($uhit -ge 1) { Ok "入站回调 upsert 渠道外部用户（列表命中 extuser1）" } else { Bad "渠道外部用户未落库" ("status=" + (St $us2)) }
   $wv = Invoke-WebRequest -Uri ($Api + "/ragchannels/" + $chId + "/callback/wecom?echostr=hello123") -Method Get -SkipHttpErrorCheck -TimeoutSec 30
   if ((St $wv) -eq 200 -and ([string]$wv.Content).Trim() -eq "hello123") { Ok "企微 URL 验证（未配 token/AESKey）原样回 echostr" } else { Bad "企微 URL 验证" ("status=" + (St $wv) + " body=" + $wv.Content) }
 
@@ -308,7 +320,7 @@ try {
   if ((St $rBadKey) -eq 401 -and [string](J $rBadKey).error.code -eq "invalid_api_key") { Ok "非法 Key -> 401 invalid_api_key" } else { Bad "非法 Key 应 401" ("status=" + (St $rBadKey) + " body=" + $rBadKey.Content) }
 
   $rOff = V1-Post "/chat/completions" @{ messages = @(@{ role = "user"; content = "hi" }) } $keyOff
-  if ((St $rOff) -eq 403 -and [string](J $rOff).error.code -eq "key_forbidden") { Ok "停用 Key /v1/chat/completions -> 403 key_forbidden" } else { Bad "停用 Key 应 403" ("status=" + (St $rOff) + " body=" + $rOff.Content) }
+  if ((St $rOff) -eq 401 -and [string](J $rOff).error.code -eq "invalid_api_key") { Ok "停用 Key /v1/chat/completions -> 401 invalid_api_key（与 OpenAI 语义一致）" } else { Bad "停用 Key 应 401 invalid_api_key" ("status=" + (St $rOff) + " body=" + $rOff.Content) }
 
   $rScope = V1-Post "/embeddings" @{ input = "hi" } $keyChat
   if ((St $rScope) -eq 403 -and [string](J $rScope).error.code -eq "insufficient_scope") { Ok "仅 chat 的 Key 调 /v1/embeddings -> 403 insufficient_scope" } else { Bad "缺 scope 应 403" ("status=" + (St $rScope) + " body=" + $rScope.Content) }

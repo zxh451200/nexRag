@@ -13,9 +13,20 @@ import (
 	"nextrag--git/internal/ragcrypto"
 )
 
+// cryptoStatusResp 是 /ragops/crypto/status 的响应：国密门面状态 + 运维备份落盘加密态。
+type cryptoStatusResp struct {
+	ragcrypto.Status
+	BackupEncrypt bool   `json:"backupEncrypt"`
+	BackupCipher  string `json:"backupCipher"`
+}
+
 // CryptoStatus GET /ragops/crypto/status
 func (h *Handler) CryptoStatus(c *gin.Context) {
-	respond(c, ragcrypto.CurrentStatus(), nil)
+	respond(c, cryptoStatusResp{
+		Status:        ragcrypto.CurrentStatus(),
+		BackupEncrypt: backupEncryptEnabled(),
+		BackupCipher:  ragcrypto.CipherAlgo(),
+	}, nil)
 }
 
 // CryptoSelfTest POST /ragops/crypto/selftest

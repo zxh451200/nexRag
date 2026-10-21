@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -15,6 +16,7 @@ import (
 	"nextrag--git/core/config"
 	"nextrag--git/core/response"
 	"nextrag--git/core/tenant"
+	"nextrag--git/internal/ragcrypto"
 )
 
 func newMaintSvc(t *testing.T) (*Service, sqlmock.Sqlmock) {
@@ -242,16 +244,19 @@ func TestTenantTablesFilter(t *testing.T) {
 // TestValidBackupKey 覆盖合法 / 非法 key。
 func TestValidBackupKey(t *testing.T) {
 	cases := map[string]bool{
-		"20260101000000.json":                    true,
-		"maintenance/backup/20260101000000.json": true,
-		"":                                       false,
-		"../x.json":                              false,
-		"maintenance/backup/../x.json":           false,
-		"maintenance/backup/a/b.json":            false,
-		"maintenance/backup/x.txt":               false,
-		"/abs.json":                              false,
-		"sub/x.json":                             false,
-		"maintenance\\backup\\x.json":            false,
+		"20260101000000.json":                        true,
+		"maintenance/backup/20260101000000.json":     true,
+		"":                                           false,
+		"../x.json":                                  false,
+		"maintenance/backup/../x.json":               false,
+		"maintenance/backup/a/b.json":                false,
+		"maintenance/backup/x.txt":                   false,
+		"20260101000000.json.enc":                    true,
+		"maintenance/backup/20260101000000.json.enc": true,
+		"maintenance/backup/a.json.enc.bak":          false,
+		"/abs.json":                                  false,
+		"sub/x.json":                                 false,
+		"maintenance\\backup\\x.json":                false,
 	}
 	for k, want := range cases {
 		if got := validBackupKey(k); got != want {
@@ -278,5 +283,78 @@ func TestCacheKind(t *testing.T) {
 	}
 	if got := cacheKind(wrappedCache{mem}); got != "mem" {
 		t.Fatalf("cacheKind(wrapped memory) = %q, want mem", got)
+	}
+}
+
+// TestBackupEncryptEnabled 环境变量真值判定。
+func TestBackupEncryptEnabled(t *testing.T) {
+	for _, v := range []string{"1", "true", "TRUE", "yes", "on"} {
+		t.Setenv(envBackupEncrypt, v)
+		if !backupEncryptEnabled() {
+			t.Fatalf("%q 应视为启用", v)
+		}
+	}
+	for _, v := range []string{"", "0", "false", "no", "off"} {
+		t.Setenv(envBackupEncrypt, v)
+		if backupEncryptEnabled() {
+			t.Fatalf("%q 不应视为启用", v)
+		}
+	}
+}
+
+// TestDecodeBackupPayload 明文 JSON 直通；加密载荷（sm4:v1:）解密后解析；垃圾 / 被篡改载荷报错。
+func TestDecodeBackupPayload(t *testing.T) {
+	plain := []byte(`{"version":1,"tables":{}}`)
+	got, err := decodeBackupPayload(plain)
+	if err != nil || string(got) != string(plain) {
+		t.Fatalf("明文直通失败: %q %v", got, err)
+	}
+	if _, err := decodeBackupPayload([]byte("not-json-not-cipher")); err == nil {
+		t.Fatal("垃圾载荷必须报错")
+	}
+
+	t.Setenv(ragcrypto.EnvCipher, "sm4")
+	t.Setenv(ragcrypto.EnvKey, "hex:"+strings.Repeat("7a", 32))
+	ragcrypto.ResetKeyCache()
+	defer ragcrypto.ResetKeyCache()
+	enc, err := ragcrypto.Encrypt(string(plain))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(enc, ragcrypto.CipherPrefix) {
+		t.Fatalf("期望 sm4 前缀，得到 %q", enc)
+	}
+	got, err = decodeBackupPayload([]byte(enc))
+	if err != nil || string(got) != string(plain) {
+		t.Fatalf("加密载荷解密失败: %q %v", got, err)
+	}
+	tampered := []byte(enc)
+	mid := len(tampered) / 2
+	if tampered[mid] == 'A' {
+		tampered[mid] = 'B'
+	} else {
+		tampered[mid] = 'A'
+	}
+	if _, err := decodeBackupPayload(tampered); err == nil {
+		t.Fatal("被篡改的加密载荷必须解密失败")
+	}
+}
+
+// TestListLocalBackupsIncludesEncrypted 本地列举同时识别 .json 与 .json.enc，忽略其它扩展名。
+func TestListLocalBackupsIncludesEncrypted(t *testing.T) {
+	dir := t.TempDir()
+	writeBackupFile(t, dir, "a.json", `{}`)
+	writeBackupFile(t, dir, "b.json.enc", "cipher")
+	writeBackupFile(t, dir, "c.txt", "x")
+	items, err := listLocalBackups(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, it := range items {
+		names[it.Name] = true
+	}
+	if !names["a.json"] || !names["b.json.enc"] || names["c.txt"] {
+		t.Fatalf("列举结果异常: %v", names)
 	}
 }

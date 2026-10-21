@@ -9,6 +9,9 @@ package ragops
 //     （默认 data/backups，可用 NEXRAG_BACKUP_DIR 覆盖），与 ragstore 本地实现的目录约定一致。
 //   - 对象存储的 Store 接口没有「列举」能力：本地实现（kind=local）通过列目录列举；S3 无法枚举，
 //     GET backups 会返回空列表（接口不报错）。
+//   - 备份落盘可加密：设 NEXRAG_BACKUP_ENCRYPT=1 用 ragcrypto.Encrypt 加密整份载荷（默认为
+//     AES-256-GCM，NEXRAG_CRYPTO_ALGO=sm4 时为 SM4-GCM），文件名 <ts>.json.enc；恢复按内容自动判别
+//     （以 { 开头视为明文 JSON，否则先解密），故明文/加密、AES/SM4 可混存并互相恢复。
 //   - 清缓存只删「代码里真实存在的键」：渠道 access_token（nex:ragch:token:<provider>:<channelID>）
 //     与自愈计数（nex:t<租户>:ragops:selfheal:attempt|alerted:<docId>）。core/cache 只有
 //     Get/Set/Incr/Del/Exists/Close，没有前缀扫描，故按库内渠道 / 文档枚举出具体键再删。
@@ -35,6 +38,7 @@ import (
 	"nextrag--git/internal/modules/ragdoc"
 	"nextrag--git/internal/modules/ragkb"
 	"nextrag--git/internal/modules/ragmodel"
+	"nextrag--git/internal/ragcrypto"
 	"nextrag--git/internal/ragengine"
 	"nextrag--git/internal/ragstore"
 	"nextrag--git/pkg/idgen"
@@ -47,6 +51,10 @@ const (
 	maintenanceStatusBackupMax  = 10
 	maintenanceReindexMaxDocs   = 20
 	maintenanceDefaultBackupDir = "data/backups"
+
+	maintenanceBackupSuffix    = ".json"
+	maintenanceBackupEncSuffix = ".json.enc"
+	envBackupEncrypt           = "NEXRAG_BACKUP_ENCRYPT"
 
 	cacheScopeAll          = "all"
 	cacheScopeChannelToken = "channel-token"
@@ -171,6 +179,7 @@ type BackupResult struct {
 	Tables    map[string]int `json:"tables"`
 	Skipped   []string       `json:"skipped"`
 	CreatedAt string         `json:"createdAt"`
+	Encrypted bool           `json:"encrypted"`
 }
 
 // RestoreForm 是恢复请求体（dryRun 缺省为 true）。
@@ -601,20 +610,31 @@ func (s *Service) Backup(ctx context.Context) (*BackupResult, error) {
 	if merr != nil {
 		return nil, merr
 	}
-	name := createdAt.Format("20060102150405") + ".json"
+	stamp := createdAt.Format("20060102150405")
+	name := stamp + maintenanceBackupSuffix
+	payload := data
+	encrypted := backupEncryptEnabled()
+	if encrypted {
+		enc, eerr := ragcrypto.Encrypt(string(data))
+		if eerr != nil {
+			return nil, eerr
+		}
+		name = stamp + maintenanceBackupEncSuffix
+		payload = []byte(enc)
+	}
 	key := maintenanceBackupPrefix + name
 	st, _ := maintStore()
 	if st != nil {
-		if perr := st.Put(ctx, key, data); perr != nil {
+		if perr := st.Put(ctx, key, payload); perr != nil {
 			return nil, perr
 		}
 	} else {
-		if werr := writeLocalBackup(backupDir(), name, data); werr != nil {
+		if werr := writeLocalBackup(backupDir(), name, payload); werr != nil {
 			return nil, werr
 		}
 		key = name
 	}
-	return &BackupResult{Key: key, Size: int64(len(data)), Tables: counts, Skipped: skipped, CreatedAt: doc.CreatedAt}, nil
+	return &BackupResult{Key: key, Size: int64(len(payload)), Tables: counts, Skipped: skipped, CreatedAt: doc.CreatedAt, Encrypted: encrypted}, nil
 }
 
 func (s *Service) dumpTable(ctx context.Context, table string, tid idgen.ID) ([]map[string]any, error) {
@@ -712,7 +732,7 @@ func listLocalBackups(dir, keyPrefix string) ([]BackupInfo, error) {
 			continue
 		}
 		name := e.Name()
-		if !strings.HasSuffix(name, ".json") {
+		if !isBackupName(name) {
 			continue
 		}
 		info, ierr := e.Info()
@@ -747,6 +767,10 @@ func (s *Service) Restore(ctx context.Context, f RestoreForm) (*RestoreResult, e
 			return nil, response.NotFound("error.not_found")
 		}
 		return nil, err
+	}
+	data, derr := decodeBackupPayload(data)
+	if derr != nil {
+		return nil, badReq("invalid backup payload (decrypt failed)")
 	}
 	var doc backupDoc
 	if err := json.Unmarshal(data, &doc); err != nil {
@@ -889,9 +913,14 @@ func validBackupKey(key string) bool {
 	}
 	if strings.HasPrefix(k, maintenanceBackupPrefix) {
 		name := strings.TrimPrefix(k, maintenanceBackupPrefix)
-		return name != "" && !strings.Contains(name, "/") && strings.HasSuffix(name, ".json")
+		return name != "" && !strings.Contains(name, "/") && isBackupName(name)
 	}
-	return !strings.Contains(k, "/") && strings.HasSuffix(k, ".json")
+	return !strings.Contains(k, "/") && isBackupName(k)
+}
+
+// isBackupName 报告文件名是否是一个备份（明文 .json 或加密 .json.enc）。
+func isBackupName(name string) bool {
+	return strings.HasSuffix(name, maintenanceBackupSuffix) || strings.HasSuffix(name, maintenanceBackupEncSuffix)
 }
 
 func isBackupCandidate(t string) bool {
@@ -933,6 +962,34 @@ func maintStore() (ragstore.Store, ragstore.Config) {
 	cfg := ragstore.FromEnv()
 	st, _ := ragstore.New(cfg)
 	return st, cfg
+}
+
+// backupEncryptEnabled 报告备份落盘是否加密（NEXRAG_BACKUP_ENCRYPT 为真值）。
+func backupEncryptEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(envBackupEncrypt))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+// decodeBackupPayload 兼容明文 JSON 与加密载荷：以 { 开头视为明文；否则用 ragcrypto 解密，
+// 且解密结果必须仍是 JSON（否则视为非法载荷）——ragcrypto.Decrypt 对非密文会按明文直通，
+// 故这里多一道「结果必须是 JSON」的校验，避免把任意字节当成备份。
+func decodeBackupPayload(payload []byte) ([]byte, error) {
+	trimmed := strings.TrimSpace(string(payload))
+	if strings.HasPrefix(trimmed, "{") {
+		return payload, nil
+	}
+	plain, err := ragcrypto.Decrypt(trimmed)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.HasPrefix(strings.TrimSpace(plain), "{") {
+		return nil, errors.New("backup payload is neither JSON nor decryptable ciphertext")
+	}
+	return []byte(plain), nil
 }
 
 func normObjKind(k string) string {

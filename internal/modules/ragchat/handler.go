@@ -106,6 +106,8 @@ func (h *Handler) Stream(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
+	// 长期记忆（默认关）：显式「记住…」指令先落库（best-effort），随后由召回注入 system 提示。
+	h.svc.rememberFromChat(ctx, userIDOf(c), question)
 	conv, err := h.svc.EnsureConversation(ctx, req.ConversationID, userIDOf(c), question, req.KBIDs)
 	if err != nil {
 		response.Fail(c, err)
@@ -133,6 +135,7 @@ func (h *Handler) Stream(c *gin.Context) {
 	// 护栏：命中敏感词记入 guard_hit，交给模型的问题用脱敏文本。
 	masked, matched := ragguard.Guard(question)
 	guardHit := strings.Join(matched, ",")
+	mem := h.svc.memoriesFor(ctx, userIDOf(c), masked)
 
 	// 落库用不带取消的 context，保证客户端断开也能保存已产生的问答。
 	pctx := context.WithoutCancel(ctx)
@@ -176,7 +179,7 @@ func (h *Handler) Stream(c *gin.Context) {
 	doneCh := make(chan result, 1)
 	go func() {
 		ans, err := ragpipeline.Stream(ctx, ragpipeline.Deps{DB: h.svc.db}, ragpipeline.Request{
-			KBIDs: kbIDs, Question: masked, History: history, SystemPrompt: system, TopK: req.TopK,
+			KBIDs: kbIDs, Question: masked, History: history, SystemPrompt: system, TopK: req.TopK, Memory: mem,
 		}, func(text string) error {
 			send("delta", gin.H{"text": text})
 			return nil

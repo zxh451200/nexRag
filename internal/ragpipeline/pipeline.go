@@ -52,6 +52,8 @@ type Request struct {
 	FaithfulnessThreshold float64
 	// Agentic 开启「迭代检索」：首轮置信度不足时，用 LLM 改写问句再检索一轮并融合（默认由 NEXRAG_AGENTIC_RETRIEVAL 决定）。
 	Agentic bool
+	// Memory 是调用方（如 ragchat 长期记忆）传入的用户背景，会拼进 system 提示；为空则行为与原先完全一致。
+	Memory []string
 }
 
 // 回答模式：llm=大模型生成；extractive=未接模型 / 忠实度不足时依据库内容直接摘录；
@@ -166,6 +168,9 @@ func Stream(ctx context.Context, d Deps, req Request, onDelta func(string) error
 	}
 
 	req.GraphRAG, req.Agentic = applyEnvDefaults(req.GraphRAG, req.Agentic)
+	if len(req.Memory) > 0 {
+		req.SystemPrompt = withMemory(req.SystemPrompt, req.Memory)
+	}
 	u := Understand(question, req.History)
 	switch u.Intent {
 	case IntentSmalltalk:
@@ -255,6 +260,25 @@ func Stream(ctx context.Context, d Deps, req Request, onDelta func(string) error
 // Ask 是非流式版本。
 func Ask(ctx context.Context, d Deps, req Request) (*Answer, error) {
 	return Stream(ctx, d, req, nil)
+}
+
+// withMemory 把长期记忆追加到 system 提示末尾（独立小节，明确「仅供参考、不要复述无关内容」，
+// 避免把记忆误当资料引用）。不改变 system 为空时的行为：为空则直接返回记忆小节。
+func withMemory(system string, memory []string) string {
+	lines := make([]string, 0, len(memory))
+	for _, m := range memory {
+		if m = strings.TrimSpace(m); m != "" {
+			lines = append(lines, "- "+m)
+		}
+	}
+	if len(lines) == 0 {
+		return system
+	}
+	block := "已知用户背景（长期记忆，仅供理解问题、不要直接复述或当作资料引用）：" + "\n" + strings.Join(lines, "\n")
+	if s := strings.TrimSpace(system); s != "" {
+		return s + "\n\n" + block
+	}
+	return block
 }
 
 // buildMessages 拼装 OpenAI 兼容消息：system + 历史 + 「资料 + 问题」。

@@ -293,7 +293,9 @@ func (h *Handler) FeishuMessage(c *gin.Context) {
 	question := feishuText(in.Event.Message.Content)
 	external := firstNonEmpty(in.Event.Sender.SenderID.OpenID, in.Event.Sender.SenderID.UserID)
 	answer, _ := h.svc.answer(c.Request.Context(), ch, external, question, in.Event.Message.MessageID, string(body))
-	// 飞书事件回调不支持被动回复，answer 通过事件消息落库；主动推送需调用飞书接口（TODO）。
+	// 飞书事件回调不支持被动回复：先异步调用「回复消息」接口主动回给用户（best-effort，凭据缺失 / 上游失败
+	// 只吞掉、不影响回调响应），再把 answer 带回响应体便于运维与契约观测（飞书本身忽略事件回调响应体）。
+	h.svc.deliverFeishuReply(ch, in.Event.Message.MessageID, answer)
 	c.JSON(http.StatusOK, gin.H{"code": 0, "answer": answer})
 }
 

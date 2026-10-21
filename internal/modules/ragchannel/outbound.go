@@ -294,3 +294,61 @@ func obAgentID(s string) int64 {
 	n, _ := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
 	return n
 }
+
+// ReplyOutbound 用「回复消息」接口把文本回给触发事件的那条消息（仅飞书：飞书事件回调不支持被动回复，
+// 必须调用 im/v1/messages/:message_id/reply 主动回）。上游返回非 0 code 时报明确错误。
+func (s *Service) ReplyOutbound(ctx context.Context, ch *Channel, messageID, text string) error {
+	messageID = strings.TrimSpace(messageID)
+	text = strings.TrimSpace(text)
+	if messageID == "" {
+		return errors.New("message_id 不能为空")
+	}
+	if text == "" {
+		return errors.New("消息内容不能为空")
+	}
+	if ch.Provider != ProviderFeishu {
+		return fmt.Errorf("provider %q 不支持回复消息（仅飞书）", ch.Provider)
+	}
+	secret, err := decryptSecret(ch.Secret)
+	if err != nil {
+		return fmt.Errorf("解密渠道密钥失败: %w", err)
+	}
+	if strings.TrimSpace(ch.AppID) == "" || strings.TrimSpace(secret) == "" {
+		return errors.New("渠道缺少 appId / secret，无法主动回复")
+	}
+	base := s.apiBase(ch)
+	if base == "" {
+		return fmt.Errorf("未知 provider %q", ch.Provider)
+	}
+	token, err := s.accessToken(ctx, ch, base, secret)
+	if err != nil {
+		return err
+	}
+	content, _ := json.Marshal(map[string]string{"text": text})
+	endpoint := base + "/open-apis/im/v1/messages/" + url.PathEscape(messageID) + "/reply"
+	body, err := postJSONRaw(ctx, endpoint, map[string]any{"msg_type": "text", "content": string(content)},
+		map[string]string{"Authorization": "Bearer " + token})
+	if err != nil {
+		return err
+	}
+	var m map[string]any
+	if err := json.Unmarshal(body, &m); err != nil {
+		return fmt.Errorf("解析回复响应失败: %w", err)
+	}
+	return providerErr(m)
+}
+
+// deliverFeishuReply 在后台把回答主动回给飞书用户（best-effort，不阻塞回调响应）：
+// 用独立于请求的 ctx（带超时，失败只吞掉）；答案 / message_id 为空则跳过。
+// 凭据缺失时 ReplyOutbound 立即报错、不发起网络请求，故本机与单测无副作用。
+func (s *Service) deliverFeishuReply(ch *Channel, messageID, answer string) {
+	if ch == nil || strings.TrimSpace(answer) == "" || strings.TrimSpace(messageID) == "" {
+		return
+	}
+	chCopy := *ch
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = s.ReplyOutbound(ctx, &chCopy, messageID, answer)
+	}()
+}

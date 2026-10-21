@@ -108,3 +108,78 @@ func TestSendOutboundErrors(t *testing.T) {
 		t.Fatal("空目标应报错")
 	}
 }
+
+func TestReplyOutboundFeishu(t *testing.T) {
+	var tokenCalls, replyCalls int32
+	var replyPath, replyAuth, replyBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/open-apis/auth/v3/tenant_access_token/internal":
+			atomic.AddInt32(&tokenCalls, 1)
+			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","tenant_access_token":"FT-1","expire":7200}`))
+		case strings.HasSuffix(r.URL.Path, "/reply"):
+			atomic.AddInt32(&replyCalls, 1)
+			replyPath = r.URL.Path
+			replyAuth = r.Header.Get("Authorization")
+			b := make([]byte, r.ContentLength)
+			_, _ = r.Body.Read(b)
+			replyBody = string(b)
+			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"message_id":"om_r"}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	ch := &Channel{Provider: ProviderFeishu, AppID: "cli_a", Secret: "s", Config: `{"apiBase":"` + srv.URL + `"}`}
+	svc := NewService(nil, newMemCache(t))
+	if err := svc.ReplyOutbound(context.Background(), ch, "om_1", "飞书回答文本"); err != nil {
+		t.Fatalf("reply: %v", err)
+	}
+	if tokenCalls != 1 || replyCalls != 1 {
+		t.Fatalf("token=%d reply=%d，期望各 1", tokenCalls, replyCalls)
+	}
+	if replyPath != "/open-apis/im/v1/messages/om_1/reply" {
+		t.Fatalf("reply path=%q", replyPath)
+	}
+	if replyAuth != "Bearer FT-1" {
+		t.Fatalf("reply auth=%q", replyAuth)
+	}
+	var payload struct {
+		MsgType string `json:"msg_type"`
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal([]byte(replyBody), &payload); err != nil {
+		t.Fatalf("请求体非法 JSON: %v (%s)", err, replyBody)
+	}
+	if payload.MsgType != "text" || !strings.Contains(payload.Content, "飞书回答文本") {
+		t.Fatalf("请求体字段不符: %s", replyBody)
+	}
+	// 上游非 0 code -> 明确报错
+	srvBad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/reply") {
+			_, _ = w.Write([]byte(`{"code":9499,"msg":"param error"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"code":0,"tenant_access_token":"FT-1"}`))
+	}))
+	defer srvBad.Close()
+	chBad := &Channel{Provider: ProviderFeishu, AppID: "cli_a", Secret: "s", Config: `{"apiBase":"` + srvBad.URL + `"}`}
+	if err := svc.ReplyOutbound(context.Background(), chBad, "om_2", "x"); err == nil {
+		t.Fatal("上游非 0 code 应报错")
+	}
+}
+
+func TestReplyOutboundErrors(t *testing.T) {
+	svc := NewService(nil, newMemCache(t))
+	ctx := context.Background()
+	if err := svc.ReplyOutbound(ctx, &Channel{Provider: ProviderWecom, AppID: "a", Secret: "s"}, "m", "t"); err == nil {
+		t.Fatal("非飞书 provider 应报错")
+	}
+	if err := svc.ReplyOutbound(ctx, &Channel{Provider: ProviderFeishu, AppID: "a", Secret: "s"}, "", "t"); err == nil {
+		t.Fatal("空 message_id 应报错")
+	}
+	if err := svc.ReplyOutbound(ctx, &Channel{Provider: ProviderFeishu}, "m", "t"); err == nil {
+		t.Fatal("缺凭据应报错")
+	}
+}

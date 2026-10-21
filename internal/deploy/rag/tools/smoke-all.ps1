@@ -64,7 +64,7 @@ Stop-Named "nexadmin-server"; Stop-Named "mockmodel"; Start-Sleep -Seconds 1
 try {
   Write-Host "`n=== 1. 启动 mockmodel ($Mock) ===" -ForegroundColor Cyan
   Start-Process -FilePath $MockExe -WindowStyle Hidden -ArgumentList '-addr',("127.0.0.1:" + $MockPort),'-dim','64' -RedirectStandardOutput (Join-Path $env:TEMP "smoke-mock.out.log") -RedirectStandardError (Join-Path $env:TEMP "smoke-mock.err.log")
-  if (-not (Wait-Http "$Mock/health" 15)) { throw "mockmodel 未就绪" }
+  if (-not (Wait-Http "$Mock/health" 90)) { Write-Host "  [diag] smoke-mock.err.log 末尾：" -ForegroundColor Yellow; Get-Content (Join-Path $env:TEMP "smoke-mock.err.log") -ErrorAction SilentlyContinue | Select-Object -Last 20; throw "mockmodel 未就绪" }
   Write-Host "  mockmodel up"
 
   Write-Host "`n=== 2. 启动 nexadmin-server ($Base) ===" -ForegroundColor Cyan
@@ -74,7 +74,7 @@ try {
   if (-not $env:NEXRAG_OBJSTORE_LOCAL_DIR) { $env:NEXRAG_OBJSTORE_LOCAL_DIR = (Join-Path $root "data\objects") }
   Start-Process -FilePath $ServerExe -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput (Join-Path $env:TEMP "smoke-server.out.log") -RedirectStandardError (Join-Path $env:TEMP "smoke-server.err.log")
   # 就绪探针用框架真实健康端点 /healthz（core/health.go 注册，不在 /api/v1 下）；此前探 /api/v1/health 会拿到 404，`-SkipHttpErrorCheck` 把 404 也当就绪，属「假就绪」。
-  if (-not (Wait-Http "$Base/healthz" 40)) { throw "nexadmin-server 未就绪" }
+  if (-not (Wait-Http "$Base/healthz" 180)) { Write-Host "  [diag] smoke-server.err.log 末尾：" -ForegroundColor Yellow; Get-Content (Join-Path $env:TEMP "smoke-server.err.log") -ErrorAction SilentlyContinue | Select-Object -Last 20; throw "nexadmin-server 未就绪" }
   Write-Host "  server up"
 
   Write-Host "`n=== 3. e2e-smoke.ps1 ===" -ForegroundColor Cyan

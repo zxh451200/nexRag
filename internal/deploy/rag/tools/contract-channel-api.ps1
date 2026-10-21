@@ -5,6 +5,7 @@
 #       （含「绑定不存在的 app 400」负例）、匿名回调入站（钉钉签名校验：错签 403 / 正签 200）、
 #       **入站去重**（同 msgId 二次回调只落 1 条 in 流水）、消息流水、出站发送（缺凭据 400 / 上游不可达 400 +
 #       failed 流水 / 本机打桩上游 200 {sent:true} + out 流水 replied）、企微 URL 验证（无 token 原样回 echostr）。
+#       飞书事件回调「主动回复」：apiBase 指向 mockmodel，断言异步调用 im/v1/messages/:id/reply（message_id / Bearer / 正文=answer）。
 #   (B) 对外 /v1/*（API Key 鉴权，不是登录 token，头名 Authorization: Bearer <sk-...>）：
 #       错误码（无 Key/非法 Key 401、停用 Key 401 invalid_api_key、缺 scope 403 insufficient_scope、
 #       非法请求体 400）、真实语义（embeddings 64 维、字符串/数组输入、rerank 结果、chat 流式 SSE + 非流式
@@ -442,6 +443,35 @@ try {
   $fsUVHdr = @{ "X-Lark-Request-Timestamp" = $fsTs; "X-Lark-Request-Nonce" = $fsNonce; "X-Lark-Signature" = $fsUVSig }
   $fsUVenc = Invoke-WebRequest -Uri ($Api + "/ragchannels/" + $chFsEncId + "/callback/feishu") -Method Post -Body $fsUVBody2 -ContentType "application/json" -Headers $fsUVHdr -SkipHttpErrorCheck -TimeoutSec 30
   if ((St $fsUVenc) -eq 200 -and [string](J $fsUVenc).challenge -eq $fsUVChal) { Ok "飞书密文 url_verification -> 200 回解密后的 challenge（修复项）" } else { Bad "飞书密文 url_verification" ("status=" + (St $fsUVenc) + " body=" + $fsUVenc.Content) }
+
+  # 飞书事件回调「主动回复」：飞书事件不能被动回复，必须调 im/v1/messages/:message_id/reply 主动回。
+  # 这里把渠道 apiBase 指向 mockmodel，断言回调 200 后后端异步调用了 reply 接口（token + reply，正文=answer）。
+  if ($mockReady) {
+    $chFsPush = Post-J "/ragchannels" @{ name = ("chapi-fsr-" + $stamp); provider = "feishu"; appId = "cli_mock"; secret = "mock-secret"; aesKey = $fsKey; enabled = $true; config = @{ apiBase = ($MockUrl.TrimEnd("/") + "/mock/feishu") } } $H
+    $chFsPushId = [string]$chFsPush.data.id
+    if ($chFsPushId) { [void]$chanIds.Add($chFsPushId) }
+    if ($appId) { $null = Post-J ("/ragchannels/" + $chFsPushId + "/bindings") @{ appId = $appId } $H }
+    $fsRepMsgId = "fs-reply-" + $stamp
+    $fsRepInnerObj = @{ type = "event"; header = @{ event_id = ("evr-" + $stamp) }; event = @{ message = @{ content = '{"text":"飞书主动回复契约问题"}'; message_id = $fsRepMsgId }; sender = @{ sender_id = @{ open_id = ("ou_rep_" + $stamp) } } } }
+    $fsRepInner = ($fsRepInnerObj | ConvertTo-Json -Depth 12 -Compress)
+    $fsRepBody = (@{ encrypt = (Feishu-Encrypt $fsKey $fsRepInner) } | ConvertTo-Json -Compress)
+    $fsRepSig = Feishu-Sig $fsTs $fsNonce $fsKey $fsRepBody
+    $fsRepHdr = @{ "X-Lark-Request-Timestamp" = $fsTs; "X-Lark-Request-Nonce" = $fsNonce; "X-Lark-Signature" = $fsRepSig }
+    $fsEv2 = Invoke-WebRequest -Uri ($Api + "/ragchannels/" + $chFsPushId + "/callback/feishu") -Method Post -Body $fsRepBody -ContentType "application/json" -Headers $fsRepHdr -SkipHttpErrorCheck -TimeoutSec 60
+    if ((St $fsEv2) -eq 200 -and [string](J $fsEv2).code -eq "0") { Ok "飞书事件回调 -> 200 code=0（异步回复前）" } else { Bad "飞书事件回调 200" ("status=" + (St $fsEv2) + " body=" + $fsEv2.Content) }
+    $rep = $null; $repRaw = "none"
+    for ($i = 0; $i -lt 40; $i++) {
+      Start-Sleep -Milliseconds 400
+      try { $rr = Invoke-WebRequest -Uri ($MockUrl.TrimEnd("/") + "/mock/feishu-last-reply") -Method Get -SkipHttpErrorCheck -TimeoutSec 10; $repRaw = [string]$rr.Content; if ((St $rr) -eq 200) { $rep = $rr.Content | ConvertFrom-Json } } catch { $rep = $null; $repRaw = "ERR " + $_.Exception.Message }
+      if ($rep -and [string]$rep.messageId -eq $fsRepMsgId) { break }
+    }
+    if ($rep -and [string]$rep.messageId -eq $fsRepMsgId) { Ok "飞书事件 -> 异步主动调用 reply 接口（message_id 命中）" } else { Bad "飞书主动回复未命中" ("raw=" + $repRaw + " want=" + $fsRepMsgId) }
+    if ($rep -and ([string]$rep.auth) -like "Bearer *") { Ok "飞书 reply 带 Authorization: Bearer <token>" } else { Bad "飞书 reply 缺 Bearer 头" ("raw=" + $repRaw) }
+    $ans2 = [string](J $fsEv2).answer
+    if ($rep -and -not [string]::IsNullOrWhiteSpace($ans2) -and ([string]$rep.content).Trim() -eq $ans2.Trim()) { Ok "飞书 reply 正文 = 回调 answer（主动回内容一致）" } else { Bad "飞书 reply 正文与 answer 不一致" ("raw=" + $repRaw + " ans=" + $ans2) }
+  } else {
+    Skip "飞书事件主动回复：mockmodel 未就绪"
+  }
 
   Write-Host "[4] 出站发送" -ForegroundColor Cyan
   $ch2 = Post-J "/ragchannels" @{ name = $ch2Name; provider = "wecom"; enabled = $true } $H

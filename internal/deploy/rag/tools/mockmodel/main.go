@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 )
 
 func main() {
@@ -296,6 +297,20 @@ func handleSpeech(w http.ResponseWriter, r *http.Request) {
 
 // handleSaaS 是数据源同步（confluence / jira / gitlab / gdrive / notion / sharepoint / feishu / dingtalk / s3 / s3-sigv4）的假上游，
 // 仅用于契约自证：让 contract-sync.ps1 能用真实 HTTP 跑通「拉取 -> 变更检测 -> 摄入知识库」。
+// feishuReplyCapture 记录飞书「回复消息」接口最近一次收到的请求（供契约断言，见 contract-channel-api.ps1）。
+// 飞书事件回调不能被动回复：后端在回调里异步调用 im/v1/messages/:message_id/reply 主动回。
+type feishuReplyCapture struct {
+	MessageID string `json:"messageId"`
+	Content   string `json:"content"`
+	Auth      string `json:"auth"`
+	Count     int    `json:"count"`
+}
+
+var (
+	feishuReplyMu   sync.Mutex
+	feishuLastReply feishuReplyCapture
+)
+
 // 统一挂在 /mock/ 前缀下，各 kind 的 baseUrl 指向 http://<addr>/mock/<kind>。
 func handleSaaS(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
@@ -353,6 +368,27 @@ func handleSaaS(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"code": 0, "data": map[string]any{"content": "mock-feishu 正文"}})
 	case strings.Contains(p, "/docx/v1/documents/"): // feishu 元信息
 		writeJSON(w, http.StatusOK, map[string]any{"code": 0, "data": map[string]any{"document": map[string]any{"title": "mock-feishu-入职指引"}}})
+	case strings.Contains(p, "/im/v1/messages/") && strings.HasSuffix(p, "/reply"): // feishu 回复消息（事件回调主动回）
+		raw, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		var body struct {
+			MsgType string `json:"msg_type"`
+			Content string `json:"content"`
+		}
+		_ = json.Unmarshal(raw, &body)
+		var c struct {
+			Text string `json:"text"`
+		}
+		_ = json.Unmarshal([]byte(body.Content), &c)
+		id := strings.TrimSuffix(p[strings.LastIndex(p, "/im/v1/messages/")+len("/im/v1/messages/"):], "/reply")
+		feishuReplyMu.Lock()
+		feishuLastReply = feishuReplyCapture{MessageID: id, Content: c.Text, Auth: r.Header.Get("Authorization"), Count: feishuLastReply.Count + 1}
+		feishuReplyMu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"code": 0, "msg": "ok", "data": map[string]any{"message_id": "om_reply_mock"}})
+	case p == "/mock/feishu-last-reply": // 读取最近一次飞书回复请求（契约断言用）
+		feishuReplyMu.Lock()
+		snap := feishuLastReply
+		feishuReplyMu.Unlock()
+		writeJSON(w, http.StatusOK, snap)
 	case strings.HasSuffix(p, "/mock/s3/list"): // s3 列对象
 		_, _ = w.Write([]byte("<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>docs/mock-s3-handbook.md</Key><Size>12</Size></Contents></ListBucketResult>"))
 	case strings.Contains(p, "/mock/s3/objects/"): // s3 取对象

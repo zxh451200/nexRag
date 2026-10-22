@@ -10,6 +10,7 @@ import (
 	_ "nextrag--git/internal/modules/ragapp"
 	_ "nextrag--git/internal/modules/ragchannel"
 	_ "nextrag--git/internal/modules/ragchat"
+	_ "nextrag--git/internal/modules/ragdashboard"
 	_ "nextrag--git/internal/modules/ragdoc"
 	_ "nextrag--git/internal/modules/ragkb"
 	_ "nextrag--git/internal/modules/ragmodel"

@@ -32,7 +32,7 @@ $questions = @(
   "公司有哪些信息安全规范？"
 )
 $stamp = Get-Date -Format "MMddHHmmss"
-$kbId = $null; $docId = $null; $jobId = $null; $importJobId = $null; $gapId = $null; $colJobId = $null
+$kbId = $null; $docId = $null; $jobId = $null; $importJobId = $null; $gapId = $null; $colJobId = $null; $appId = $null; $appJobId = $null
 
 function Get-Json($u){ Invoke-RestMethod -Uri ("$Api$u") -Method Get -Headers $H }
 function Post-Json($u, $obj){
@@ -160,6 +160,25 @@ try {
     Bad "带知识库检索命中" "无条目 score>0（kbIds 未生效？批量问答应检索指定知识库）"
   }
 
+  # ---- ②.7 绑定应用（appId）：建应用 -> 用 appId 建批量任务 -> 运行 -> 断言按应用问答命中 ----
+  Write-Host "[2.7] 批量问答：绑定应用（appId）" -ForegroundColor Cyan
+  $app = Post-Json "/ragapps" @{ name=("contract-batch-app-" + $stamp); mode="simple"; kbIds=@($kbId); systemPrompt="依据知识库作答并给出引用。"; topk=5; enabled=$true }
+  if ($app.code -eq 0 -and $app.data.id) { $appId = $app.data.id; Ok ("建应用 (id=" + $appId + ", kbIds=" + (@($app.data.kbIds) -join ",") + ")") }
+  else { Bad "建应用" ("code=" + $app.code + " msg=" + $app.message) }
+  if ($appId) {
+    $ajob = Post-Json "/ragops/batch-jobs" @{ name=("contract-batch-appjob-" + $stamp); questions=@("报销流程是什么？"); appId=$appId }
+    if ($ajob.code -eq 0 -and [string]$ajob.data.appId -eq [string]$appId) { $appJobId = $ajob.data.id; Ok ("按应用建批量任务 (id=" + $appJobId + ", appId=" + $ajob.data.appId + ")") }
+    else { Bad "按应用建批量任务" ("code=" + $ajob.code + " appId=" + $ajob.data.appId + " want " + $appId) }
+    if ($appJobId) {
+      $arun = Post-Json ("/ragops/batch-jobs/" + $appJobId + "/run") $null
+      if ($arun.code -eq 0) { Ok ("应用批量运行 (status=" + $arun.data.status + ", done=" + $arun.data.done + "/" + $arun.data.total + ")") } else { Bad "应用批量运行" ("code=" + $arun.code + " msg=" + $arun.message) }
+      $adetail = Get-Json ("/ragops/batch-jobs/" + $appJobId)
+      if ([string]$adetail.data.job.appId -eq [string]$appId) { Ok "任务详情回显 appId" } else { Bad "任务详情回显 appId" ("appId=" + $adetail.data.job.appId) }
+      $aitems = @($adetail.data.items)
+      $aCited = @($aitems | Where-Object { [double]$_.score -gt 0 })
+      if ($aCited.Count -ge 1) { Ok ("按应用检索命中 (" + $aCited.Count + "/" + $aitems.Count + " 条 score>0)") } else { Bad "按应用检索命中" "无条目 score>0（appId 未生效？批量问答应按应用的知识库检索）" }
+    }
+  }
   # ---- ②.5 导入问题清单（xlsx/csv/txt -> base64 -> 建任务并断言条数）----
   Write-Host "[2.5] 批量问答：从文件导入问题清单" -ForegroundColor Cyan
   $importText = "问题" + [char]10 + "导入问题一" + [char]10 + "导入问题二" + [char]10
@@ -271,14 +290,18 @@ finally {
     if ($jobId) { Del-Json ("/ragops/batch-jobs/" + $jobId) | Out-Null }
     if ($importJobId) { Del-Json ("/ragops/batch-jobs/" + $importJobId) | Out-Null }
     if ($colJobId) { Del-Json ("/ragops/batch-jobs/" + $colJobId) | Out-Null }
+    if ($appJobId) { Del-Json ("/ragops/batch-jobs/" + $appJobId) | Out-Null }
     if ($gapId) { Del-Json ("/ragops/gaps?ids=" + $gapId) | Out-Null }
     if ($docId) { Del-Json ("/ragdocs?ids=" + $docId) | Out-Null }
     if ($kbId)  { Del-Json ("/ragkbs/" + $kbId) | Out-Null }
+    if ($appId) { Del-Json ("/ragapps/" + $appId) | Out-Null }
 
     $left = 0
     if ($jobId) { if ((Get-Raw ("/ragops/batch-jobs/" + $jobId)).StatusCode -ne 404) { $left++ } }
     if ($importJobId) { if ((Get-Raw ("/ragops/batch-jobs/" + $importJobId)).StatusCode -ne 404) { $left++ } }
     if ($colJobId) { if ((Get-Raw ("/ragops/batch-jobs/" + $colJobId)).StatusCode -ne 404) { $left++ } }
+    if ($appJobId) { if ((Get-Raw ("/ragops/batch-jobs/" + $appJobId)).StatusCode -ne 404) { $left++ } }
+    if ($appId) { if ((Get-Raw ("/ragapps/" + $appId)).StatusCode -ne 404) { $left++ } }
     if ($gapId) { $left++ }   # 缺口已在本步删除；若残留则计入
     if ($kbId)  { if ((Get-Raw ("/ragkbs/" + $kbId)).StatusCode -ne 404) { $left++ } }
     if ($kbId)  {

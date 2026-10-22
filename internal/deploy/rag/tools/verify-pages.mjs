@@ -10,7 +10,7 @@ import path from 'node:path';
 const BASE = process.env.RAGV_BASE || 'http://127.0.0.1:5173';
 const OUT = process.env.RAGV_OUT || 'data/rag-verify';
 const CHROME = process.env.RAGV_CHROME || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-const ROUTES = (process.env.RAGV_ROUTES || 'ragkb,ragdoc,ragchat,ragmodel,ragagent,ragorch,ragapp,ragapi,ragchannel,ragops,ragvoice').split(',').filter(Boolean);
+const ROUTES = (process.env.RAGV_ROUTES || 'ragkb,ragdoc,ragchat,ragmodel,ragagent,ragorch,ragapp,ragapi,ragchannel,ragops,ragvoice,ragmemory').split(',').filter(Boolean);
 const RAGV_USER = process.env.RAGV_USER || 'admin';
 const RAGV_PASS = process.env.RAGV_PASS || 'Admin@12345';
 

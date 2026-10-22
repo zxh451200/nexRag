@@ -107,6 +107,25 @@ async function login(page) {
     } catch (e) { results.push({ route: r, error: String(e.message).slice(0, 200) }); }
   }
 
+  // 移动端视口视觉基线（默认开，RAGV_MOBILE=0 关闭）：逐页在手机视口（390x844）渲染并截图到 <route>-mobile.png。
+  const mobileResults = [];
+  if (process.env.RAGV_MOBILE !== '0') {
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const r of ROUTES) {
+      try {
+        await page.goto(BASE + '/' + r, { waitUntil: 'domcontentloaded', timeout: 45000 });
+        await page.waitForTimeout(2000);
+        const text = (await page.innerText('body')) || '';
+        await page.screenshot({ path: path.join(OUT, r + '-mobile.png'), fullPage: true });
+        const bad = /Internal Server Error|Unexpected Application Error|页面出错|Something went wrong/i.test(text);
+        // 移动端基本可用性：主内容非空 + 横向溢出量（仅记录，不作硬失败，作为基线）。
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth).catch(() => 0);
+        mobileResults.push({ route: r, textLen: text.length, bad, overflow });
+      } catch (e) { mobileResults.push({ route: r, error: String(e.message).slice(0, 200) }); }
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
+
   // 交互联调：智能问答发一条提问（可选，RAGV_CHAT=1）
   let chat = null;
   if (process.env.RAGV_CHAT === '1') {
@@ -244,16 +263,18 @@ async function login(page) {
     console.log('  ui :: ' + JSON.stringify(ui));
   }
   for (const x of results) console.log('  ' + x.route + ' :: len=' + x.textLen + ' bad=' + x.bad + ' api=' + ((x.api || []).length) + (x.error ? (' ERR=' + x.error) : ''));
+  for (const x of mobileResults) console.log('  ' + x.route + ' (mobile) :: len=' + x.textLen + ' bad=' + x.bad + ' overflow=' + x.overflow + (x.error ? (' ERR=' + x.error) : ''));
   if (chat) console.log('  chat :: ' + JSON.stringify(chat));
   console.log('consoleErrors=' + consoleErrors.length + ' failedReqs=' + failedReqs.length);
   for (const e of consoleErrors.slice(0, 8)) console.log('  CE: ' + e);
 
   const bad = results.filter(x => x.error || x.bad);
+  const mobBad = mobileResults.filter(x => x.error || x.bad);
   const uiFail = !!ui && (ui.error ? true : (ui.triggers.open !== true || ui.triggers.newButton !== true || ui.triggers.createdRow !== true || ui.triggers.fireOk !== true || !(ui.triggers.logs > 0) || ui.archive.tab !== true || ui.archive.runOk !== true || ui.wizard.open !== true || ui.wizard.step1 !== true || !(ui.wizard.cards > 0) || ui.wizard.step2 !== true || ui.leftoverAfterCleanup !== 0));
-  fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify({ afterLogin, loginAttempts, results, chat, ui, consoleErrors, failedReqs, apiCalls }, null, 2));
+  fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify({ afterLogin, loginAttempts, results, mobileResults, chat, ui, consoleErrors, failedReqs, apiCalls }, null, 2));
   await browser.close();
-  console.log('== verify-pages: pages=' + results.length + ' bad=' + bad.length + ' consoleErrors=' + consoleErrors.length + ' uiFail=' + (uiFail ? 1 : 0) + ' ==');
-  process.exit(bad.length || consoleErrors.length || uiFail ? 1 : 0);
+  console.log('== verify-pages: pages=' + results.length + ' bad=' + bad.length + ' mobile=' + mobileResults.length + ' mobBad=' + mobBad.length + ' consoleErrors=' + consoleErrors.length + ' uiFail=' + (uiFail ? 1 : 0) + ' ==');
+  process.exit(bad.length || mobBad.length || consoleErrors.length || uiFail ? 1 : 0);
 })().catch((e) => {
   console.log('FATAL ' + String((e && e.stack) || e));
   process.exit(1);

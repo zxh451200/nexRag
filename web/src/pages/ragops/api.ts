@@ -35,6 +35,10 @@ export interface EvalRun {
   score: number
   total: number
   passed: number
+  avgFaithfulness?: number
+  avgContextRecall?: number
+  avgContextPrecision?: number
+  avgAnswerRelevancy?: number
   detail: unknown
   startedAt: string | null
   finishedAt: string | null

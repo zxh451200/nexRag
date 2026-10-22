@@ -47,6 +47,10 @@
       "setName": "评测集",
       "score": "得分",
       "passed": "通过",
+      "faithfulness": "忠实度",
+      "contextRecall": "上下文召回",
+      "contextPrecision": "上下文精度",
+      "answerRelevancy": "答案相关性",
       "emptySets": "暂无评测集",
       "emptyCases": "暂无用例",
       "emptyRuns": "暂无评测记录"

@@ -229,11 +229,18 @@ type caseResult struct {
 	Passed     bool    `json:"passed"`
 	Similarity float64 `json:"similarity"`
 	Citations  int     `json:"citations"`
-	Error      string  `json:"error,omitempty"`
+	// 以下为 RAGAS 风格离线质量指标（0..1，越大越好，详见 evalmetrics.go）。
+	Faithfulness     float64 `json:"faithfulness"`
+	ContextRecall    float64 `json:"contextRecall"`
+	ContextPrecision float64 `json:"contextPrecision"`
+	AnswerRelevancy  float64 `json:"answerRelevancy"`
+	Error            string  `json:"error,omitempty"`
 }
 
 func toEvalRunView(m *EvalRun) EvalRunView {
 	return EvalRunView{ID: m.ID, SetID: m.SetID, Status: m.Status, Score: m.Score, Total: m.Total, Passed: m.Passed,
+		AvgFaithfulness: m.AvgFaithfulness, AvgContextRecall: m.AvgContextRecall,
+		AvgContextPrecision: m.AvgContextPrecision, AvgAnswerRelevancy: m.AvgAnswerRelevancy,
 		Detail: rawJSON(m.Detail, "[]"), StartedAt: m.StartedAt, FinishedAt: m.FinishedAt, CreatedAt: m.CreatedAt}
 }
 
@@ -257,6 +264,8 @@ func (s *Service) RunEval(ctx context.Context, setId idgen.ID) (*EvalRunView, er
 	dep := ragpipeline.Deps{DB: s.db}
 	results := make([]caseResult, 0, len(cases))
 	passed := 0
+	answered := 0
+	var sumFaith, sumRecall, sumPrec, sumRel float64
 	for i := range cases {
 		cs := &cases[i]
 		cr := caseResult{CaseID: cs.ID.String(), Question: cs.Question, Expected: cs.Expected}
@@ -267,6 +276,17 @@ func (s *Service) RunEval(ctx context.Context, setId idgen.ID) (*EvalRunView, er
 			cr.Answer = ans.Content
 			cr.Citations = len(ans.Citations)
 			cr.Similarity = similarity(ans.Content, cs.Expected)
+			ctxs := citationTexts(ans.Citations)
+			anchor := evalAnchor(cs.Expected, cs.Question)
+			cr.Faithfulness = answerFaithfulness(ans)
+			cr.ContextRecall = contextRecall(anchor, ctxs)
+			cr.ContextPrecision = contextPrecision(anchor, ctxs)
+			cr.AnswerRelevancy = answerRelevancy(cs.Question, ans.Content)
+			answered++
+			sumFaith += cr.Faithfulness
+			sumRecall += cr.ContextRecall
+			sumPrec += cr.ContextPrecision
+			sumRel += cr.AnswerRelevancy
 			if strings.TrimSpace(cs.Expected) == "" {
 				cr.Passed = strings.TrimSpace(ans.Content) != ""
 			} else {
@@ -283,10 +303,19 @@ func (s *Service) RunEval(ctx context.Context, setId idgen.ID) (*EvalRunView, er
 	if len(cases) > 0 {
 		score = float64(passed) / float64(len(cases)) * 100
 	}
+	avgFaith, avgRecall, avgPrec, avgRel := 0.0, 0.0, 0.0, 0.0
+	if answered > 0 {
+		cnt := float64(answered)
+		avgFaith, avgRecall, avgPrec, avgRel = sumFaith/cnt, sumRecall/cnt, sumPrec/cnt, sumRel/cnt
+	}
 	fin := time.Now()
 	run.Status = RunSuccess
 	run.Passed = passed
 	run.Score = score
+	run.AvgFaithfulness = avgFaith
+	run.AvgContextRecall = avgRecall
+	run.AvgContextPrecision = avgPrec
+	run.AvgAnswerRelevancy = avgRel
 	run.Detail = string(mustJSON(results))
 	run.FinishedAt = &fin
 	if err := db.Save(&run).Error; err != nil {

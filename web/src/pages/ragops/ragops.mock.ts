@@ -14,7 +14,7 @@ let cases: EvalCase[] = [
   { id: '1895100000000000002', setId: '1895000000000000001', question: '发票怎么开？', expected: '在订单页申请开票', kbIds: [], createdAt: T, updatedAt: T },
 ]
 let runs: EvalRun[] = [
-  { id: '1895200000000000001', setId: '1895000000000000001', status: 'success', score: 0.75, total: 2, passed: 1, detail: [], startedAt: T, finishedAt: T, createdAt: T },
+  { id: '1895200000000000001', setId: '1895000000000000001', status: 'success', score: 0.75, total: 2, passed: 1, avgFaithfulness: 0.82, avgContextRecall: 0.75, avgContextPrecision: 0.60, avgAnswerRelevancy: 0.70, detail: [], startedAt: T, finishedAt: T, createdAt: T },
 ]
 let rules: AlertRule[] = [
   { id: '1896000000000000001', name: '引擎不可用', metric: 'engine_unavailable', threshold: 0, window: '1h', level: 'critical', enabled: true, createdAt: T, updatedAt: T },

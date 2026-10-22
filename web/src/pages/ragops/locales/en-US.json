@@ -47,6 +47,10 @@
       "setName": "Eval set",
       "score": "Score",
       "passed": "Passed",
+      "faithfulness": "Faithfulness",
+      "contextRecall": "Context recall",
+      "contextPrecision": "Context precision",
+      "answerRelevancy": "Answer relevancy",
       "emptySets": "No eval sets",
       "emptyCases": "No cases",
       "emptyRuns": "No runs"

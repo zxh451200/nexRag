@@ -163,6 +163,10 @@ function EvalTab() {
     { key: 'status', title: t('ragops.field.status'), mobile: 'sub', render: (r) => <Badge variant={r.status === 'success' ? 'success' : r.status === 'failed' ? 'destructive' : 'secondary'}>{r.status}</Badge> },
     { key: 'score', title: t('ragops.eval.score'), render: (r) => <span className="tabular-nums">{r.score.toFixed(2)}</span> },
     { key: 'passed', title: t('ragops.eval.passed'), render: (r) => <span className="tabular-nums">{r.passed}/{r.total}</span> },
+    { key: 'faithfulness', title: t('ragops.eval.faithfulness'), mobile: 'hidden', render: (r) => <span className="tabular-nums">{(r.avgFaithfulness ?? 0).toFixed(2)}</span> },
+    { key: 'contextRecall', title: t('ragops.eval.contextRecall'), mobile: 'hidden', render: (r) => <span className="tabular-nums">{(r.avgContextRecall ?? 0).toFixed(2)}</span> },
+    { key: 'contextPrecision', title: t('ragops.eval.contextPrecision'), mobile: 'hidden', render: (r) => <span className="tabular-nums">{(r.avgContextPrecision ?? 0).toFixed(2)}</span> },
+    { key: 'answerRelevancy', title: t('ragops.eval.answerRelevancy'), mobile: 'hidden', render: (r) => <span className="tabular-nums">{(r.avgAnswerRelevancy ?? 0).toFixed(2)}</span> },
   ]
 
   return (
@@ -228,7 +232,7 @@ function EvalTab() {
   )
 }
 
-type EvalRunRow = { id: string; setId: string; status: string; score: number; passed: number; total: number }
+type EvalRunRow = { id: string; setId: string; status: string; score: number; passed: number; total: number; avgFaithfulness?: number; avgContextRecall?: number; avgContextPrecision?: number; avgAnswerRelevancy?: number }
 
 // ---------- 用量 ----------
 function UsageTab() {

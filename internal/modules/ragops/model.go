@@ -63,14 +63,18 @@ func (EvalCase) TableName() string { return "biz_rag_eval_case" }
 // EvalRun 对应表 biz_rag_eval_run。
 type EvalRun struct {
 	database.TenantModel
-	SetID      idgen.ID   `gorm:"column:set_id"`
-	Status     string     `gorm:"column:status"`
-	Score      float64    `gorm:"column:score"`
-	Total      int        `gorm:"column:total"`
-	Passed     int        `gorm:"column:passed"`
-	Detail     string     `gorm:"column:detail"`
-	StartedAt  *time.Time `gorm:"column:started_at"`
-	FinishedAt *time.Time `gorm:"column:finished_at"`
+	SetID               idgen.ID   `gorm:"column:set_id"`
+	Status              string     `gorm:"column:status"`
+	Score               float64    `gorm:"column:score"`
+	Total               int        `gorm:"column:total"`
+	Passed              int        `gorm:"column:passed"`
+	AvgFaithfulness     float64    `gorm:"column:avg_faithfulness"`
+	AvgContextRecall    float64    `gorm:"column:avg_context_recall"`
+	AvgContextPrecision float64    `gorm:"column:avg_context_precision"`
+	AvgAnswerRelevancy  float64    `gorm:"column:avg_answer_relevancy"`
+	Detail              string     `gorm:"column:detail"`
+	StartedAt           *time.Time `gorm:"column:started_at"`
+	FinishedAt          *time.Time `gorm:"column:finished_at"`
 }
 
 // TableName 指定表名。

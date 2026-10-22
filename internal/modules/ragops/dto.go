@@ -46,16 +46,20 @@ type EvalCaseForm struct {
 
 // EvalRunView 是评测运行的接口表示。
 type EvalRunView struct {
-	ID         idgen.ID        `json:"id"`
-	SetID      idgen.ID        `json:"setId"`
-	Status     string          `json:"status"`
-	Score      float64         `json:"score"`
-	Total      int             `json:"total"`
-	Passed     int             `json:"passed"`
-	Detail     json.RawMessage `json:"detail"`
-	StartedAt  *time.Time      `json:"startedAt"`
-	FinishedAt *time.Time      `json:"finishedAt"`
-	CreatedAt  time.Time       `json:"createdAt"`
+	ID                  idgen.ID        `json:"id"`
+	SetID               idgen.ID        `json:"setId"`
+	Status              string          `json:"status"`
+	Score               float64         `json:"score"`
+	Total               int             `json:"total"`
+	Passed              int             `json:"passed"`
+	AvgFaithfulness     float64         `json:"avgFaithfulness"`
+	AvgContextRecall    float64         `json:"avgContextRecall"`
+	AvgContextPrecision float64         `json:"avgContextPrecision"`
+	AvgAnswerRelevancy  float64         `json:"avgAnswerRelevancy"`
+	Detail              json.RawMessage `json:"detail"`
+	StartedAt           *time.Time      `json:"startedAt"`
+	FinishedAt          *time.Time      `json:"finishedAt"`
+	CreatedAt           time.Time       `json:"createdAt"`
 }
 
 // ---- 用量 ----

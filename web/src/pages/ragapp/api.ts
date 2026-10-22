@@ -205,3 +205,51 @@ export function useDeleteAbTest() {
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   })
 }
+
+// --- 场景模板（三步向导）---
+
+export interface ScenarioTemplate {
+  key: string
+  name: string
+  category: string
+  description: string
+  suggestKb: string
+  suggestApp: string
+  systemPrompt: string
+  topk: number
+  greeting: string
+  tags: string[]
+  questions: string[]
+}
+
+export interface TemplateApplyForm {
+  kbId?: string
+  kbName?: string
+  appName?: string
+  publish?: boolean
+}
+
+export interface TemplateApplyResult {
+  appId: string
+  kbId: string
+  appName: string
+  kbName: string
+  app: Ragapp
+  publish?: Publish
+}
+
+export function useTemplates() {
+  return useQuery({
+    queryKey: [...KEY, 'templates'],
+    queryFn: () => api.get<ScenarioTemplate[]>('/ragapps/templates'),
+  })
+}
+
+export function useApplyTemplate() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ key, data }: { key: string; data: TemplateApplyForm }) =>
+      api.post<TemplateApplyResult>(`/ragapps/templates/${key}/apply`, data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+  })
+}

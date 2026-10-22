@@ -50,6 +50,10 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 	r.DELETE("/ragapps/:id", core.Perm("ragapp:delete"), audit("ragapp", "delete"), h.Delete)
 	r.DELETE("/ragapps", core.Perm("ragapp:delete"), audit("ragapp", "delete"), h.DeleteBatch)
 
+	// 场景模板（三步向导：模板列表 + 按模板一键建库建应用）
+	r.GET("/ragapps/templates", core.Perm("ragapp:list"), h.ListTemplates)
+	r.POST("/ragapps/templates/:key/apply", core.Perm("ragapp:edit"), audit("ragapp", "create"), h.ApplyTemplate)
+
 	// 发布
 	r.POST("/ragapps/:id/publish", core.Perm("ragapp:edit"), audit("ragapp", "publish"), h.Publish)
 	r.GET("/ragapps/:id/publishes", core.Perm("ragapp:list"), h.ListPublishes)

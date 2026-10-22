@@ -327,3 +327,23 @@ func (h *Handler) askStream(c *gin.Context, token, question string) {
 	}
 	write(gin.H{"done": true, "answer": res.Answer, "citations": res.Citations, "aiLabel": res.AILabel, "mode": res.Mode, "variant": res.Variant})
 }
+
+// --- 场景模板（三步向导）---
+
+// ListTemplates GET /ragapps/templates
+func (h *Handler) ListTemplates(c *gin.Context) {
+	response.OK(c, h.svc.ListTemplates())
+}
+
+// ApplyTemplate POST /ragapps/templates/:key/apply（body 可空：{kbId?, kbName?, appName?, publish?}）
+func (h *Handler) ApplyTemplate(c *gin.Context) {
+	key := strings.TrimSpace(c.Param("key"))
+	var f TemplateApplyForm
+	if c.Request.ContentLength > 0 {
+		if !response.BindJSON(c, &f) {
+			return
+		}
+	}
+	v, err := h.svc.ApplyTemplate(c.Request.Context(), key, f, baseURL(c))
+	respond(c, v, err)
+}

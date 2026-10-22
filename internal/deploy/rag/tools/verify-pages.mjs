@@ -143,7 +143,7 @@ async function login(page) {
   // 交互联调（可选，RAGV_UI=1）：触发器与归档管理界面（§26）
   let ui = null;
   if (process.env.RAGV_UI === '1') {
-    ui = { triggers: {}, archive: {} };
+    ui = { triggers: {}, archive: {}, wizard: {} };
     const seen = new Set();
     page.on('response', r => {
       const u = r.url();
@@ -208,6 +208,22 @@ async function login(page) {
       await page.waitForTimeout(2600);
       ui.archive.runOk = (await page.locator('text=归档完成').count().catch(() => 0)) > 0;
       await page.screenshot({ path: path.join(OUT, 'ragchat-archive.png'), fullPage: true });
+      // 场景模板「三步向导」（真实 GET /ragapps/templates + 模板卡片）
+      await page.goto(BASE + '/ragapp', { waitUntil: 'domcontentloaded', timeout: 45000 });
+      await page.waitForTimeout(2000);
+      await dismissPopups(page);
+      await page.locator('button:has-text("从模板创建")').first().click({ timeout: 8000 });
+      await page.waitForTimeout(1600);
+      const wiz = page.locator('[role="dialog"]:has-text("从场景模板创建应用")').last();
+      ui.wizard.open = (await wiz.count()) > 0 && (await wiz.isVisible().catch(() => false));
+      ui.wizard.step1 = (await wiz.locator('text=选择模板').count().catch(() => 0)) > 0;
+      ui.wizard.cards = await wiz.locator('button:has-text("智能客服")').count().catch(() => 0);
+      await wiz.locator('button:has-text("智能客服")').first().click({ timeout: 8000 });
+      await page.waitForTimeout(1200);
+      ui.wizard.step2 = (await wiz.locator('text=命名与知识库').count().catch(() => 0)) > 0;
+      await page.screenshot({ path: path.join(OUT, 'ragapp-wizard.png'), fullPage: true });
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(600);
     } catch (e) { ui.error = String(e.message).slice(0, 200); }
 
     // 清理：删掉界面测试创建的触发器，并复查确实清干净（断言，不留脏数据）
@@ -233,7 +249,7 @@ async function login(page) {
   for (const e of consoleErrors.slice(0, 8)) console.log('  CE: ' + e);
 
   const bad = results.filter(x => x.error || x.bad);
-  const uiFail = !!ui && (ui.error ? true : (ui.triggers.open !== true || ui.triggers.newButton !== true || ui.triggers.createdRow !== true || ui.triggers.fireOk !== true || !(ui.triggers.logs > 0) || ui.archive.tab !== true || ui.archive.runOk !== true || ui.leftoverAfterCleanup !== 0));
+  const uiFail = !!ui && (ui.error ? true : (ui.triggers.open !== true || ui.triggers.newButton !== true || ui.triggers.createdRow !== true || ui.triggers.fireOk !== true || !(ui.triggers.logs > 0) || ui.archive.tab !== true || ui.archive.runOk !== true || ui.wizard.open !== true || ui.wizard.step1 !== true || !(ui.wizard.cards > 0) || ui.wizard.step2 !== true || ui.leftoverAfterCleanup !== 0));
   fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify({ afterLogin, loginAttempts, results, chat, ui, consoleErrors, failedReqs, apiCalls }, null, 2));
   await browser.close();
   console.log('== verify-pages: pages=' + results.length + ' bad=' + bad.length + ' consoleErrors=' + consoleErrors.length + ' uiFail=' + (uiFail ? 1 : 0) + ' ==');

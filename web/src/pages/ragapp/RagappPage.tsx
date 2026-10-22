@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Copy, ExternalLink, Pencil, Plus, Send, Trash2 } from 'lucide-react'
+import { Copy, ExternalLink, Pencil, Plus, Send, Sparkles, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Can } from '@/framework/auth/Can'
@@ -31,6 +31,7 @@ import {
 import { RagappFormDialog } from './RagappFormDialog'
 import { RagappComplianceDialog } from './RagappComplianceDialog'
 import { RagappAbTestDialog } from './RagappAbTestDialog'
+import { TemplateWizard } from './TemplateWizard'
 
 type TabKey = 'apps' | 'publish' | 'compliance' | 'ab-tests'
 
@@ -96,6 +97,7 @@ function AppsTab({ onPublish }: { onPublish: (id: string) => void }) {
   const [selected, setSelected] = useState<string[]>([])
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Ragapp | null>(null)
+  const [wizardOpen, setWizardOpen] = useState(false)
 
   const openForm = (row: Ragapp | null) => {
     setEditing(row)
@@ -128,7 +130,13 @@ function AppsTab({ onPublish }: { onPublish: (id: string) => void }) {
 
   return (
     <>
-      <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-2">
+        <Can perm="ragapp:edit">
+          <Button variant="outline" onClick={() => setWizardOpen(true)}>
+            <Sparkles aria-hidden="true" />
+            {t('ragapp.template.action')}
+          </Button>
+        </Can>
         <Can perm="ragapp:edit">
           <Button onClick={() => openForm(null)}>
             <Plus aria-hidden="true" />
@@ -136,6 +144,8 @@ function AppsTab({ onPublish }: { onPublish: (id: string) => void }) {
           </Button>
         </Can>
       </div>
+
+      <TemplateWizard open={wizardOpen} onOpenChange={setWizardOpen} />
 
       <FilterBar
         onSearch={() => {

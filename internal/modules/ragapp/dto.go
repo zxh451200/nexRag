@@ -146,3 +146,21 @@ type AskResult struct {
 	Mode      string                 `json:"mode"`
 	Variant   string                 `json:"variant,omitempty"`
 }
+
+// TemplateApplyForm 是「按场景模板创建」的请求体：kbId 非 0 时复用该知识库，否则按 kbName（或模板默认名）建库。
+type TemplateApplyForm struct {
+	KbID    idgen.ID `json:"kbId"`
+	KbName  string   `json:"kbName" binding:"omitempty,max=255"`
+	AppName string   `json:"appName" binding:"omitempty,max=255"`
+	Publish bool     `json:"publish"`
+}
+
+// TemplateApplyView 是「按场景模板创建」的结果：落地的应用 / 知识库（可选发布记录）。
+type TemplateApplyView struct {
+	AppID   idgen.ID     `json:"appId"`
+	KbID    idgen.ID     `json:"kbId"`
+	AppName string       `json:"appName"`
+	KbName  string       `json:"kbName"`
+	App     *View        `json:"app"`
+	Publish *PublishView `json:"publish,omitempty"`
+}

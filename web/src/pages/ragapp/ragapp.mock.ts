@@ -1,5 +1,5 @@
 import { defineMock, genId, mockError } from '@/framework/request/mock'
-import type { AbTest, AbTestForm, Compliance, ComplianceForm, Publish, Ragapp, RagappForm } from './api'
+import type { AbTest, AbTestForm, Compliance, ComplianceForm, Publish, Ragapp, RagappForm, ScenarioTemplate, TemplateApplyResult } from './api'
 
 const T = '2025-03-01T10:00:00.000Z'
 
@@ -66,6 +66,14 @@ let abTests: AbTest[] = [
   },
 ]
 
+const templates: ScenarioTemplate[] = [
+  { key: 'customer-service', name: '智能客服', category: 'customer-service', description: '面向外部客户的售前/售后答疑，回答附引用并可转人工', suggestKb: '客服知识库', suggestApp: '智能客服', systemPrompt: '你是企业客服助手。只能依据检索到的知识库内容作答，并逐条给出引用。', topk: 6, greeting: '您好，我是智能客服，请描述您的问题。', tags: ['客服', 'FAQ'], questions: ['退换货政策是什么？'] },
+  { key: 'hr', name: 'HR 助手', category: 'hr', description: '面向员工的制度/假期/薪酬政策问答', suggestKb: '人事制度知识库', suggestApp: 'HR 助手', systemPrompt: '你是企业 HR 助手。依据人事制度知识库回答并给出出处。', topk: 5, greeting: '您好，我是 HR 助手。', tags: ['HR', '制度'], questions: ['年假有多少天？'] },
+  { key: 'it-helpdesk', name: 'IT 帮助台', category: 'it', description: 'IT 自助排障：故障/账号/VPN/办公软件问题', suggestKb: 'IT 运维知识库', suggestApp: 'IT 帮助台', systemPrompt: '你是企业 IT 帮助台助手。依据运维知识库给出排障步骤。', topk: 6, greeting: '您好，我是 IT 帮助台。', tags: ['IT', '运维'], questions: ['VPN 连不上怎么办？'] },
+  { key: 'contract', name: '合同助手', category: 'legal', description: '合同/法务条款问答，条款定位与摘要', suggestKb: '合同条款知识库', suggestApp: '合同助手', systemPrompt: '你是合同审阅辅助助手。依据合同条款知识库定位并摘要相关条款。', topk: 8, greeting: '您好，我是合同助手。', tags: ['合同', '法务'], questions: ['违约责任如何约定？'] },
+  { key: 'aftersales', name: '售后支持', category: 'aftersales', description: '产品售后：安装/保修/维修/备件问题解答', suggestKb: '售后知识库', suggestApp: '售后支持', systemPrompt: '你是产品售后助手。依据售后知识库回答并附上出处。', topk: 6, greeting: '您好，我是售后支持。', tags: ['售后', '保修'], questions: ['保修期是多久？'] },
+  { key: 'training', name: '培训助理', category: 'training', description: '内部培训：课程/认证/学习路径咨询', suggestKb: '培训知识库', suggestApp: '培训助理', systemPrompt: '你是企业内部培训助理。依据培训知识库回答并注明出处。', topk: 5, greeting: '您好，我是培训助理。', tags: ['培训', '学习'], questions: ['新员工必修哪些课？'] },
+];
 function issueToken(): string {
   let s = ''
   for (let i = 0; i < 32; i += 1) s += Math.floor(Math.random() * 16).toString(16)
@@ -215,6 +223,45 @@ defineMock([
     },
   },
 
+  // --- 场景模板（固定路径先于 /:id）---
+  {
+    method: 'GET',
+    url: '/ragapps/templates',
+    handler: () => templates,
+  },
+  {
+    method: 'POST',
+    url: '/ragapps/templates/:key/apply',
+    handler: ({ params, body }) => {
+      const tpl = templates.find((x) => x.key === params.key) ?? mockError(400, 'unknown template')
+      const b = (body ?? {}) as { kbId?: string; kbName?: string; appName?: string; publish?: boolean }
+      const now = new Date().toISOString()
+      const kbId = b.kbId || genId()
+      const row: Ragapp = {
+        id: genId(),
+        name: b.appName || tpl.suggestApp,
+        description: tpl.description,
+        mode: 'simple',
+        kbIds: [kbId],
+        systemPrompt: tpl.systemPrompt,
+        model: '',
+        topk: tpl.topk,
+        workflowId: '0',
+        greeting: tpl.greeting,
+        enabled: true,
+        createdAt: now,
+        updatedAt: now,
+      }
+      apps = [row, ...apps]
+      const out: TemplateApplyResult = { appId: row.id, kbId, appName: row.name, kbName: b.kbName || tpl.suggestKb, app: row }
+      if (b.publish) {
+        const pub = toPublish(row.id, 'web', null, genId())
+        publishes = [pub, ...publishes]
+        out.publish = pub
+      }
+      return out
+    },
+  },
   // --- 应用 ---
   {
     method: 'GET',

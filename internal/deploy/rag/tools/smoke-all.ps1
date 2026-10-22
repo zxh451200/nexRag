@@ -156,6 +156,9 @@ try {
   Write-Host "`n=== 4u. contract-ocr.ps1（图片文档 OCR 入库：kind=ocr/回退 llm -> 多模态 chat）===" -ForegroundColor Cyan
   & pwsh -File (Join-Path $PSScriptRoot "contract-ocr.ps1") -BaseUrl $Base -MockUrl $Mock
   $script:results += [pscustomobject]@{ Name = "contract-ocr"; Exit = $LASTEXITCODE }
+  Write-Host "`n=== 4v. contract-sso.ps1（第三方 OIDC 客户端链路：本地最小 testidp 真握手 + 坏签名/过期必须被拒）===" -ForegroundColor Cyan
+  & pwsh -File (Join-Path $PSScriptRoot "contract-sso.ps1") -BaseUrl $Base
+  $script:results += [pscustomobject]@{ Name = "contract-sso"; Exit = $LASTEXITCODE }
   Write-Host "`n=== 5. check-pages.ps1（静态审计）===" -ForegroundColor Cyan
   & pwsh -File (Join-Path $PSScriptRoot "check-pages.ps1")
   $script:results += [pscustomobject]@{ Name = "check-pages"; Exit = $LASTEXITCODE }

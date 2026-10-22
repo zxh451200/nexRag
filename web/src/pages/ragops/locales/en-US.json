@@ -103,6 +103,9 @@
     },
     "batch": {
       "add": "New batch job",
+      "app": "Target app (optional, answer via the app)",
+      "appNone": "None (answer by knowledge base)",
+      "appCol": "App",
       "run": "Run",
       "export": "Export",
       "total": "Total",

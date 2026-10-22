@@ -125,6 +125,7 @@ export interface BatchJob {
   id: string
   name: string
   kbIds?: string[]
+  appId?: string
   status: string
   total: number
   done: number
@@ -332,7 +333,7 @@ export function useBatchJobs(query: OpsQuery) {
 export function useCreateBatchJob() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (data: { name: string; questions: string[]; kbIds?: string[]; fileName?: string; content?: string; sheet?: string; column?: string }) => api.post<BatchJob>('/ragops/batch-jobs', data),
+    mutationFn: (data: { name: string; questions: string[]; kbIds?: string[]; appId?: string; fileName?: string; content?: string; sheet?: string; column?: string }) => api.post<BatchJob>('/ragops/batch-jobs', data),
     onSuccess: () => qc.invalidateQueries({ queryKey: K.batch }),
   })
 }

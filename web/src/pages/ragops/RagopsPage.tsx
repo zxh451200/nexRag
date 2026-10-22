@@ -580,6 +580,7 @@ function BatchTab() {
     { key: 'status', title: t('ragops.field.status'), mobile: 'sub', render: (r) => <Badge variant={r.status === 'success' ? 'success' : r.status === 'failed' ? 'destructive' : 'secondary'}>{r.status}</Badge> },
     { key: 'total', title: t('ragops.batch.total'), mobile: 'hidden' },
     { key: 'done', title: t('ragops.batch.done'), mobile: 'hidden' },
+    { key: 'appId', title: t('ragops.batch.appCol'), mobile: 'hidden', render: (r) => <span className="font-mono text-xs">{r.appId || '-'}</span> },
   ]
 
   return (

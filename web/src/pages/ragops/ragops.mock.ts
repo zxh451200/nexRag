@@ -94,7 +94,7 @@ defineMock([
 
   // 批量
   { method: 'GET', url: '/ragops/batch-jobs', handler: ({ query }) => page(jobs, query) },
-  { method: 'POST', url: '/ragops/batch-jobs', handler: ({ body }) => { const now = new Date().toISOString(); const b = body as any; const row: BatchJob = { id: genId(), name: b.name, kbIds: b.kbIds ?? [], status: 'pending', total: (b.questions ?? []).length || (b.fileName ? 1 : 0), done: 0, resultFile: '', error: '', startedAt: null, finishedAt: null, createdAt: now }; jobs = [row, ...jobs]; return row } },
+  { method: 'POST', url: '/ragops/batch-jobs', handler: ({ body }) => { const now = new Date().toISOString(); const b = body as any; const row: BatchJob = { id: genId(), name: b.name, kbIds: b.kbIds ?? [], appId: b.appId ?? '', status: 'pending', total: (b.questions ?? []).length || (b.fileName ? 1 : 0), done: 0, resultFile: '', error: '', startedAt: null, finishedAt: null, createdAt: now }; jobs = [row, ...jobs]; return row } },
   { method: 'GET', url: '/ragops/batch-jobs/:id/export', handler: () => ({ ok: true }) },
   { method: 'GET', url: '/ragops/batch-jobs/:id', handler: ({ params }) => ({ job: findJob(params.id), items: [] }) },
   { method: 'DELETE', url: '/ragops/batch-jobs/:id', handler: ({ params }) => { jobs = jobs.filter((x) => x.id !== params.id); return null } },

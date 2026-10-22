@@ -7,6 +7,7 @@ import { Input } from '@/framework/ui/input'
 import { Textarea } from '@/framework/ui/textarea'
 import { Switch } from '@/framework/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/framework/ui/select'
+import { useRagappList } from '@/pages/ragapp/api'
 import {
   useCreateBatchJob,
   useCreateGap,
@@ -249,9 +250,12 @@ export function GapDialog({ open, onOpenChange }: BaseDialogProps) {
 export function BatchJobDialog({ open, onOpenChange }: BaseDialogProps) {
   const { t } = useTranslation()
   const create = useCreateBatchJob()
+  const apps = useRagappList({ page: 1, pageSize: 100 })
+  const appList = apps.data?.list ?? []
   const fileRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState('')
   const [kbIds, setKbIds] = useState('')
+  const [appId, setAppId] = useState('')
   const [questions, setQuestions] = useState('')
   const [fileName, setFileName] = useState('')
   const [content, setContent] = useState('')
@@ -262,6 +266,7 @@ export function BatchJobDialog({ open, onOpenChange }: BaseDialogProps) {
     if (open) {
       setName('')
       setKbIds('')
+      setAppId('')
       setQuestions('')
       setFileName('')
       setContent('')
@@ -303,6 +308,7 @@ export function BatchJobDialog({ open, onOpenChange }: BaseDialogProps) {
         name: name.trim(),
         questions: list,
         kbIds: splitIds(kbIds),
+        ...(appId ? { appId } : {}),
         ...(fileName && content ? { fileName, content, ...(sheet.trim() ? { sheet: sheet.trim() } : {}), ...(column.trim() ? { column: column.trim() } : {}) } : {}),
       })
       toast.success(t('common.operateSuccess'))
@@ -318,6 +324,17 @@ export function BatchJobDialog({ open, onOpenChange }: BaseDialogProps) {
       <div className="space-y-3">
         <Field label={t('ragops.field.name')}><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label={t('ragops.field.kbIds')}><Input value={kbIds} onChange={(e) => setKbIds(e.target.value)} placeholder="1895...,1895..." /></Field>
+        <Field label={t('ragops.batch.app')}>
+          <Select value={appId || '__none__'} onValueChange={(v) => setAppId(v === '__none__' ? '' : v)}>
+            <SelectTrigger><SelectValue placeholder={t('ragops.batch.appNone')} /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">{t('ragops.batch.appNone')}</SelectItem>
+              {appList.map((a) => (
+                <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
         <Field label={t('ragops.field.questions')}><Textarea rows={6} value={questions} onChange={(e) => setQuestions(e.target.value)} placeholder={t('ragops.batch.questionsPlaceholder')} /></Field>
         <Field label={t('ragops.batch.importFile')}>
           <input

@@ -255,6 +255,8 @@ export function BatchJobDialog({ open, onOpenChange }: BaseDialogProps) {
   const [questions, setQuestions] = useState('')
   const [fileName, setFileName] = useState('')
   const [content, setContent] = useState('')
+  const [sheet, setSheet] = useState('')
+  const [column, setColumn] = useState('')
 
   useEffect(() => {
     if (open) {
@@ -263,6 +265,8 @@ export function BatchJobDialog({ open, onOpenChange }: BaseDialogProps) {
       setQuestions('')
       setFileName('')
       setContent('')
+      setSheet('')
+      setColumn('')
       if (fileRef.current) fileRef.current.value = ''
     }
   }, [open])
@@ -299,7 +303,7 @@ export function BatchJobDialog({ open, onOpenChange }: BaseDialogProps) {
         name: name.trim(),
         questions: list,
         kbIds: splitIds(kbIds),
-        ...(fileName && content ? { fileName, content } : {}),
+        ...(fileName && content ? { fileName, content, ...(sheet.trim() ? { sheet: sheet.trim() } : {}), ...(column.trim() ? { column: column.trim() } : {}) } : {}),
       })
       toast.success(t('common.operateSuccess'))
       onOpenChange(false)
@@ -324,6 +328,8 @@ export function BatchJobDialog({ open, onOpenChange }: BaseDialogProps) {
             onChange={(e) => onPickFile(e.target.files?.[0] ?? null)}
           />
         </Field>
+        <Field label={t('ragops.batch.sheet')}><Input value={sheet} onChange={(e) => setSheet(e.target.value)} placeholder={t('ragops.batch.sheetPlaceholder')} /></Field>
+        <Field label={t('ragops.batch.column')}><Input value={column} onChange={(e) => setColumn(e.target.value)} placeholder={t('ragops.batch.columnPlaceholder')} /></Field>
         {fileName ? (
           <div className="flex items-center justify-between gap-2 rounded-lg border p-3">
             <span className="min-w-0 truncate text-sm">

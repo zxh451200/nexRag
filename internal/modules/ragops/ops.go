@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -341,7 +342,7 @@ func toBatchItemView(m *BatchItem) BatchItemView {
 func (s *Service) CreateBatchJob(ctx context.Context, f BatchJobForm) (*BatchJobView, error) {
 	qs := trimAll(f.Questions)
 	if len(qs) == 0 && strings.TrimSpace(f.Content) != "" {
-		imported, err := parseQuestionFile(f.FileName, f.Content)
+		imported, err := parseQuestionFile(f.FileName, f.Content, f.Sheet, f.Column)
 		if err != nil {
 			return nil, err
 		}
@@ -633,8 +634,9 @@ const (
 
 // parseQuestionFile 把上传的问题清单（xlsx / csv / txt，base64 文本）解析成问题列表。
 // content 允许前端直接给 FileReader.readAsDataURL 的 data URL（自动去前缀）。
-// 规则：xlsx 用框架 pkg/excel 读第一列；csv / txt 按行取第一列；跳过表头与空行。
-func parseQuestionFile(fileName, content string) ([]string, error) {
+// sheet 仅对 xlsx 生效（工作表名或 1 起序号）；column 指定「问题列」（1 起列号或表头名）；
+// 均缺省时：若首行是表头则按 question/问题 等识别列，否则取第一列。
+func parseQuestionFile(fileName, content, sheet, column string) ([]string, error) {
 	raw, err := decodeBase64(content)
 	if err != nil {
 		return nil, err
@@ -648,36 +650,93 @@ func parseQuestionFile(fileName, content string) ([]string, error) {
 	name := strings.ToLower(strings.TrimSpace(fileName))
 	var rows [][]string
 	if strings.HasSuffix(name, ".xlsx") {
-		rows, err = excel.ReadAll(bytes.NewReader(raw), int64(len(raw)), excel.ReadOptions{})
+		opts := excel.ReadOptions{}
+		if s := strings.TrimSpace(sheet); s != "" {
+			if n, convErr := strconv.Atoi(s); convErr == nil {
+				if n < 1 {
+					return nil, badReq("工作表序号必须 >= 1")
+				}
+				opts.SheetIndex = n - 1
+			} else {
+				opts.Sheet = s
+			}
+		}
+		rows, err = excel.ReadAll(bytes.NewReader(raw), int64(len(raw)), opts)
 		if err != nil {
 			return nil, badReq("xlsx 解析失败：" + err.Error())
 		}
 	} else {
 		rows = textRows(string(raw))
 	}
+	colIdx, skipHeader, err := resolveQuestionColumn(rows, column)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]string, 0, len(rows))
-	for _, r := range rows {
-		if len(r) == 0 {
+	for i, r := range rows {
+		if skipHeader && i == 0 {
 			continue
 		}
-		if q := strings.TrimSpace(r[0]); q != "" {
-			out = append(out, q)
+		if colIdx >= len(r) {
+			continue
 		}
-	}
-	// 去表头：首格是 question / 问题 之类（只有表头时也会被去掉，从而报「未解析到问题」）。
-	if len(out) > 0 {
-		switch strings.ToLower(out[0]) {
-		case "question", "questions", "问题", "问题清单", "q":
-			out = out[1:]
+		if q := strings.TrimSpace(r[colIdx]); q != "" {
+			out = append(out, q)
 		}
 	}
 	if len(out) > maxImportQuestions {
 		out = out[:maxImportQuestions]
 	}
 	if len(out) == 0 {
-		return nil, badReq("未从文件中解析到问题（取每行第一列）")
+		return nil, badReq("未从文件中解析到问题（可指定 column 为列名或列号）")
 	}
 	return out, nil
+}
+
+// questionHeaderWords 是「问题列」的表头识别词（大小写不敏感）。
+var questionHeaderWords = map[string]bool{
+	"question": true, "questions": true, "问题": true, "问题清单": true, "提问": true, "q": true,
+}
+
+// resolveQuestionColumn 决定「问题」所在列：显式指定（1 起列号或表头名）优先；
+// 否则首行若为表头则按识别词定位；再退回第一列。返回 (列下标 0 起, 首行是否为需跳过的表头)。
+func resolveQuestionColumn(rows [][]string, column string) (int, bool, error) {
+	if len(rows) == 0 {
+		return 0, false, nil
+	}
+	if c := strings.TrimSpace(column); c != "" {
+		if n, err := strconv.Atoi(c); err == nil {
+			if n < 1 {
+				return 0, false, badReq("问题列序号必须 >= 1")
+			}
+			return n - 1, false, nil
+		}
+		if idx := headerIndex(rows[0], c, nil); idx >= 0 {
+			return idx, true, nil
+		}
+		return 0, false, badReq("未找到指定的问题列：" + c)
+	}
+	if idx := headerIndex(rows[0], "", questionHeaderWords); idx >= 0 {
+		return idx, true, nil
+	}
+	return 0, false, nil
+}
+
+// headerIndex 在首行里找目标列：want 非空按字面（大小写不敏感）匹配；want 为空按 words 集合匹配。
+func headerIndex(header []string, want string, words map[string]bool) int {
+	for i, h := range header {
+		k := strings.ToLower(strings.TrimSpace(h))
+		if want != "" {
+			if k == strings.ToLower(strings.TrimSpace(want)) {
+				return i
+			}
+			continue
+		}
+		if words[k] {
+			return i
+		}
+	}
+	return -1
 }
 
 // decodeBase64 解码 base64 文本，容忍 data:...;base64, 前缀与换行。

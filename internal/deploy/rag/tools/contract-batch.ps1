@@ -32,7 +32,7 @@ $questions = @(
   "公司有哪些信息安全规范？"
 )
 $stamp = Get-Date -Format "MMddHHmmss"
-$kbId = $null; $docId = $null; $jobId = $null; $importJobId = $null; $gapId = $null
+$kbId = $null; $docId = $null; $jobId = $null; $importJobId = $null; $gapId = $null; $colJobId = $null
 
 function Get-Json($u){ Invoke-RestMethod -Uri ("$Api$u") -Method Get -Headers $H }
 function Post-Json($u, $obj){
@@ -178,6 +178,15 @@ try {
     $items2 = @($dl2.data.items).Count
     if ($dl2.code -eq 0 -and $items2 -eq 2) { Ok ("导入任务条目数一致 (items=" + $items2 + ")") } else { Bad "导入任务条目数一致" ("items=" + $items2) }
   }
+  # 问题在第二列（带表头）：自动按表头识别 question/q 列。
+  $colText = "备注,问题" + [char]10 + "a,导入问题甲" + [char]10 + "b,导入问题乙" + [char]10
+  $colB64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($colText))
+  $impCol = Post-Json "/ragops/batch-jobs" @{ name=("contract-batch-col-" + $stamp); questions=@(); kbIds=@($kbId); fileName="two-col.csv"; content=$colB64 }
+  if ($impCol.code -eq 0 -and [int]$impCol.data.total -eq 2) { $colJobId = $impCol.data.id; Ok ("按表头识别问题列 (total=" + $impCol.data.total + ")") }
+  else { Bad "按表头识别问题列" ("code=" + $impCol.code + " total=" + $impCol.data.total + " want 2") }
+  # 指定不存在的问题列 -> 400
+  $impColBad = Post-Raw "/ragops/batch-jobs" @{ name=("contract-batch-colbad-" + $stamp); questions=@(); fileName="two-col.csv"; content=$colB64; column="不存在列" }
+  if ([int]$impColBad.StatusCode -eq 400) { Ok "指定不存在列拒绝 (400)" } else { Bad "指定不存在列" ("status=" + $impColBad.StatusCode + " want 400") }
   # 负例：既无问题也无文件 -> 应拒
   $neg1 = Post-Raw "/ragops/batch-jobs" @{ name=("contract-batch-neg-" + $stamp); questions=@() }
   if ([int]$neg1.StatusCode -eq 400) { Ok "拒绝空问题清单 (400)" } else { Bad "拒绝空问题清单" ("status=" + $neg1.StatusCode + " want 400") }
@@ -261,6 +270,7 @@ finally {
   try {
     if ($jobId) { Del-Json ("/ragops/batch-jobs/" + $jobId) | Out-Null }
     if ($importJobId) { Del-Json ("/ragops/batch-jobs/" + $importJobId) | Out-Null }
+    if ($colJobId) { Del-Json ("/ragops/batch-jobs/" + $colJobId) | Out-Null }
     if ($gapId) { Del-Json ("/ragops/gaps?ids=" + $gapId) | Out-Null }
     if ($docId) { Del-Json ("/ragdocs?ids=" + $docId) | Out-Null }
     if ($kbId)  { Del-Json ("/ragkbs/" + $kbId) | Out-Null }
@@ -268,6 +278,7 @@ finally {
     $left = 0
     if ($jobId) { if ((Get-Raw ("/ragops/batch-jobs/" + $jobId)).StatusCode -ne 404) { $left++ } }
     if ($importJobId) { if ((Get-Raw ("/ragops/batch-jobs/" + $importJobId)).StatusCode -ne 404) { $left++ } }
+    if ($colJobId) { if ((Get-Raw ("/ragops/batch-jobs/" + $colJobId)).StatusCode -ne 404) { $left++ } }
     if ($gapId) { $left++ }   # 缺口已在本步删除；若残留则计入
     if ($kbId)  { if ((Get-Raw ("/ragkbs/" + $kbId)).StatusCode -ne 404) { $left++ } }
     if ($kbId)  {

@@ -175,7 +175,9 @@ type BatchJobForm struct {
 	Questions []string `json:"questions"` // 可直接给问题，或用 fileName + content 导入
 	KBIDs     []string `json:"kbIds"`
 	FileName  string   `json:"fileName"`
-	Content   string   `json:"content"` // base64（允许 data URL 前缀）：xlsx / csv / txt
+	Content   string   `json:"content"`                 // base64（允许 data URL 前缀）：xlsx / csv / txt
+	Sheet     string   `json:"sheet" binding:"max=64"`  // xlsx：工作表名或 1 起序号
+	Column    string   `json:"column" binding:"max=64"` // 问题列：1 起列号或表头名
 }
 
 // BatchItemView 是批量条目的接口表示。

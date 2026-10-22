@@ -19,6 +19,7 @@ import (
 	"math"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -215,6 +216,10 @@ func handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 	model := modelOf(m, "mock-chat")
 	answer := "mock 回答：我是本地联调用的占位模型，已收到你的消息。"
+	// 多模态（content 为数组）时返回含可断言标记的 OCR 文本；字符串 content 的旧行为逐字不变。
+	if n, ok := visionImageBytes(m["messages"]); ok {
+		answer = "OCR: 识别到图片文本 " + strconv.Itoa(n)
+	}
 	stream, _ := m["stream"].(bool)
 	if !stream {
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -242,6 +247,63 @@ func handleChat(w http.ResponseWriter, r *http.Request) {
 	if fl != nil {
 		fl.Flush()
 	}
+}
+
+// visionImageBytes 扫描 messages[*].content：只要出现数组形式（多模态）就返回其 data URL 反推的图片字节数；
+// content 为字符串的旧请求返回 ok=false，调用方沿用固定占位文案。
+func visionImageBytes(messages any) (int, bool) {
+	list, ok := messages.([]any)
+	if !ok {
+		return 0, false
+	}
+	for _, it := range list {
+		msg, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		parts, ok := msg["content"].([]any)
+		if !ok {
+			continue
+		}
+		for _, p := range parts {
+			part, ok := p.(map[string]any)
+			if !ok || part["type"] != "image_url" {
+				continue
+			}
+			iu, ok := part["image_url"].(map[string]any)
+			if !ok {
+				continue
+			}
+			url, _ := iu["url"].(string)
+			if n := dataURLBytes(url); n >= 0 {
+				return n, true
+			}
+		}
+	}
+	return 0, false
+}
+
+// dataURLBytes 从 data:<mime>;base64,<b64> 反推原始字节数；非 data URL 返回 -1。
+func dataURLBytes(url string) int {
+	const marker = ";base64,"
+	i := strings.Index(url, marker)
+	if !strings.HasPrefix(url, "data:") || i < 0 {
+		return -1
+	}
+	b64 := strings.TrimSpace(url[i+len(marker):])
+	if b64 == "" {
+		return -1
+	}
+	n := len(b64) / 4 * 3
+	if strings.HasSuffix(b64, "==") {
+		n -= 2
+	} else if strings.HasSuffix(b64, "=") {
+		n -= 1
+	}
+	if n < 0 {
+		return -1
+	}
+	return n
 }
 
 // handleTranscriptions 模拟 OpenAI /audio/transcriptions：接收 multipart file，返回 {"text": ...}。

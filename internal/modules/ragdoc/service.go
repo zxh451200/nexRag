@@ -168,9 +168,14 @@ func (s *Service) Save(ctx context.Context, id idgen.ID, f Form) (*View, error) 
 			m.LastError = "engine is not configured"
 			break
 		}
+		payload, payloadType, ocrNote := s.ingestPayload(ctx, m.ContentType, m.Filename, data)
+		if ocrNote != "" {
+			// 图片文档但 OCR 不可用/失败：保留既有行为（送原始字节），仅记录原因，不阻断建档。
+			m.LastError = ocrNote
+		}
 		res, ierr := eng.Ingest(ctx, ragengine.IngestRequest{
 			DatasetID: datasetID, DocID: m.ID.String(), Name: m.Title,
-			Filename: m.Filename, ContentType: m.ContentType, Data: data,
+			Filename: m.Filename, ContentType: payloadType, Data: payload,
 		})
 		ragmetrics.Ingest(ierr == nil)
 		if ierr != nil {

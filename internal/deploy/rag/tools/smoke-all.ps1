@@ -150,6 +150,12 @@ try {
   Write-Host "`n=== 4s. contract-backup-enc.ps1（备份落盘加密：SM4-GCM 密文核验 / 明文兼容恢复 / 篡改拒绝）===" -ForegroundColor Cyan
   & pwsh -File (Join-Path $PSScriptRoot "contract-backup-enc.ps1") -ServerExe $ServerExe
   $script:results += [pscustomobject]@{ Name = "contract-backup-enc"; Exit = $LASTEXITCODE }
+  Write-Host "`n=== 4t. contract-redis.ps1（真实 Redis/Valkey：限流计数落 Redis + 不可达即失败）===" -ForegroundColor Cyan
+  & pwsh -File (Join-Path $PSScriptRoot "contract-redis.ps1") -ServerExe $ServerExe
+  $script:results += [pscustomobject]@{ Name = "contract-redis"; Exit = $LASTEXITCODE }
+  Write-Host "`n=== 4u. contract-ocr.ps1（图片文档 OCR 入库：kind=ocr/回退 llm -> 多模态 chat）===" -ForegroundColor Cyan
+  & pwsh -File (Join-Path $PSScriptRoot "contract-ocr.ps1") -BaseUrl $Base -MockUrl $Mock
+  $script:results += [pscustomobject]@{ Name = "contract-ocr"; Exit = $LASTEXITCODE }
   Write-Host "`n=== 5. check-pages.ps1（静态审计）===" -ForegroundColor Cyan
   & pwsh -File (Join-Path $PSScriptRoot "check-pages.ps1")
   $script:results += [pscustomobject]@{ Name = "check-pages"; Exit = $LASTEXITCODE }

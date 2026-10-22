@@ -35,6 +35,7 @@ import {
 } from './api'
 import { PromptDialog } from './PromptDialog'
 import ArchiveTab from './archiveTab'
+import Markdown from './Markdown'
 
 type TabKey = 'chat' | 'prompts' | 'tickets' | 'archive'
 
@@ -443,7 +444,11 @@ export default function RagchatPage() {
                     )}
                   >
                     {row.content ? (
-                      <p className="break-words whitespace-pre-wrap">{row.content}</p>
+                      row.role === 'assistant' ? (
+                        <Markdown content={row.content} />
+                      ) : (
+                        <p className="break-words whitespace-pre-wrap">{row.content}</p>
+                      )
                     ) : row.streaming ? (
                       <span className="inline-block animate-pulse">…</span>
                     ) : null}

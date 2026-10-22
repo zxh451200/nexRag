@@ -104,7 +104,11 @@
       "questionsPlaceholder": "每行一个问题",
       "importFile": "导入问题清单",
       "selectedFile": "已选文件",
-      "clearFile": "清除"
+      "clearFile": "清除",
+      "sheet": "工作表（xlsx，名称或序号，可空）",
+      "sheetPlaceholder": "如 第二 或 2",
+      "column": "问题列（名称或序号，可空）",
+      "columnPlaceholder": "如 问题 或 2"
     },
     "guard": {
       "add": "新建护栏策略",

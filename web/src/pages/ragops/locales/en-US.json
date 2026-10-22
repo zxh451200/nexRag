@@ -104,7 +104,11 @@
       "questionsPlaceholder": "One question per line",
       "importFile": "Import question list",
       "selectedFile": "Selected file",
-      "clearFile": "Clear"
+      "clearFile": "Clear",
+      "sheet": "Sheet (xlsx, name or index, optional)",
+      "sheetPlaceholder": "e.g. Sheet2 or 2",
+      "column": "Question column (name or index, optional)",
+      "columnPlaceholder": "e.g. question or 2"
     },
     "guard": {
       "add": "New guard policy",

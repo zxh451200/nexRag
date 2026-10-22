@@ -1,14 +1,28 @@
 import { memo } from 'react'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import rehypeSanitize from 'rehype-sanitize'
+import rehypeHighlight from 'rehype-highlight'
 import 'katex/dist/katex.min.css'
 import { cn } from '@/lib/utils'
+import Mermaid from './Mermaid'
 
-// AI 回答的 Markdown / 数学公式渲染：GFM（表格、任务列表、删除线）+ KaTeX 行内与块级公式。
-// 输出先经 rehype-sanitize 净化，再由 rehype-katex 渲染公式（KaTeX 自身输出可信，故置于净化之后）。
+// AI 回答的 Markdown 渲染：GFM（表格 / 任务列表 / 删除线）+ KaTeX 公式 + 代码语法高亮 + Mermaid 图表。
+// 顺序：先 rehype-sanitize 净化，再由 rehype-highlight 上色、rehype-katex 渲染公式（二者输出可信，故置于净化之后）。
+const components: Components = {
+  code(props) {
+    const { children, className, node, ...rest } = props
+    void node
+    const lang = /language-(\w+)/.exec(className || '')
+    if (lang && lang[1] === 'mermaid') {
+      return <Mermaid code={String(children).replace(/\n$/, '')} />
+    }
+    return <code className={className} {...rest}>{children}</code>
+  },
+}
+
 function MarkdownImpl({ content, className }: { content: string; className?: string }) {
   return (
     <div
@@ -25,7 +39,8 @@ function MarkdownImpl({ content, className }: { content: string; className?: str
     >
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[rehypeSanitize, rehypeKatex]}
+        rehypePlugins={[rehypeSanitize, rehypeHighlight, rehypeKatex]}
+        components={components}
       >
         {content}
       </ReactMarkdown>

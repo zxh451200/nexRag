@@ -1,3 +1,15 @@
 /* 用户区主题覆盖：只写要改的变量，例如 --primary，最后加载会覆盖框架 token。 */
 :root {
 }
+
+/* Markdown 代码块语法高亮（rehype-highlight 输出 hljs-* 类）：
+   用主题语义 token（chart-1..5 / muted-foreground / destructive）上色，随明暗主题自动适配。 */
+.hljs-comment, .hljs-quote { color: hsl(var(--muted-foreground)); font-style: italic; }
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-section, .hljs-link { color: hsl(var(--chart-1)); }
+.hljs-string, .hljs-attr, .hljs-template-tag, .hljs-addition { color: hsl(var(--chart-2)); }
+.hljs-number, .hljs-symbol, .hljs-bullet, .hljs-meta { color: hsl(var(--chart-3)); }
+.hljs-title, .hljs-name, .hljs-type, .hljs-built_in { color: hsl(var(--chart-4)); }
+.hljs-variable, .hljs-template-variable, .hljs-attribute, .hljs-tag { color: hsl(var(--chart-5)); }
+.hljs-deletion { color: hsl(var(--destructive)); }
+.hljs-emphasis { font-style: italic; }
+.hljs-strong { font-weight: 600; }

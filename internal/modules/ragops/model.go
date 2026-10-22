@@ -113,6 +113,7 @@ type BatchJob struct {
 	database.TenantModel
 	Name       string     `gorm:"column:name"`
 	KBIDs      string     `gorm:"column:kb_ids"`
+	AppID      idgen.ID   `gorm:"column:app_id"`
 	Status     string     `gorm:"column:status"`
 	Total      int        `gorm:"column:total"`
 	Done       int        `gorm:"column:done"`

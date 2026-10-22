@@ -159,6 +159,7 @@ type BatchJobView struct {
 	ID         idgen.ID   `json:"id"`
 	Name       string     `json:"name"`
 	KBIDs      []idgen.ID `json:"kbIds"`
+	AppID      idgen.ID   `json:"appId"`
 	Status     string     `json:"status"`
 	Total      int        `json:"total"`
 	Done       int        `json:"done"`
@@ -174,6 +175,7 @@ type BatchJobForm struct {
 	Name      string   `json:"name" binding:"required,max=255"`
 	Questions []string `json:"questions"` // 可直接给问题，或用 fileName + content 导入
 	KBIDs     []string `json:"kbIds"`
+	AppID     string   `json:"appId"`
 	FileName  string   `json:"fileName"`
 	Content   string   `json:"content"`                 // base64（允许 data URL 前缀）：xlsx / csv / txt
 	Sheet     string   `json:"sheet" binding:"max=64"`  // xlsx：工作表名或 1 起序号

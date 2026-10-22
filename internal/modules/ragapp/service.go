@@ -439,6 +439,41 @@ func (s *Service) AskPublic(ctx context.Context, token, question string) (*AskRe
 	return s.askPublic(ctx, token, question, nil)
 }
 
+// AskApp 按应用配置同步回答（供批量任务 / 内部调用复用）：workflow 模式且已绑定工作流时走 ragorch DAG，
+// 否则走统一检索问答（ragpipeline）；口径与公开问答一致（同样的引用与无依据拒答），但不做灰度分流，保证结果可复现。
+func (s *Service) AskApp(ctx context.Context, appID idgen.ID, question string) (*AskResult, error) {
+	app, err := s.get(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	if resolveMode(app.Mode, app.WorkflowID) == ModeWorkflow {
+		if res, werr := ragorch.NewService(s.db).RunOnce(ctx, app.WorkflowID, question); werr == nil && strings.TrimSpace(res.Answer) != "" {
+			label := s.defaultLabel(ctx)
+			content := res.Answer
+			if label != "" {
+				content = content + "\n\n" + label
+			}
+			return &AskResult{Answer: content, Citations: convertCitations(res.Citations), AILabel: label, Mode: ModeWorkflow}, nil
+		}
+	}
+	req := ragpipeline.Request{
+		KBIDs:        parseKBIDs(app.KBIDs),
+		Question:     strings.TrimSpace(question),
+		SystemPrompt: app.SystemPrompt,
+		TopK:         app.TopK,
+	}
+	ans, err := ragpipeline.Ask(ctx, ragpipeline.Deps{DB: s.db}, req)
+	if err != nil {
+		return nil, response.New(http.StatusBadGateway, "ragapp.error.ask_failed").Wrap(err)
+	}
+	label := s.defaultLabel(ctx)
+	content := ans.Content
+	if label != "" {
+		content = content + "\n\n" + label
+	}
+	return &AskResult{Answer: content, Citations: ans.Citations, AILabel: label, Mode: ans.Mode}, nil
+}
+
 // AskPublicStream 公开问答（流式）：逐段回调 onDelta，最终仍返回带标识的完整结果。
 func (s *Service) AskPublicStream(ctx context.Context, token, question string, onDelta func(string) error) (*AskResult, error) {
 	return s.askPublic(ctx, token, question, onDelta)

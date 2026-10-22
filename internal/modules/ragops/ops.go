@@ -14,6 +14,7 @@ import (
 
 	"nextrag--git/core/response"
 	"nextrag--git/core/tenant"
+	"nextrag--git/internal/modules/ragapp"
 	"nextrag--git/internal/modules/ragmodel"
 	"nextrag--git/internal/ragguard"
 	"nextrag--git/internal/ragpipeline"
@@ -329,7 +330,7 @@ func (s *Service) AnalyzeGaps(ctx context.Context) (*GapAnalyzeResult, error) {
 // ---------------- 批量问答 ----------------
 
 func toBatchJobView(m *BatchJob) BatchJobView {
-	return BatchJobView{ID: m.ID, Name: m.Name, KBIDs: parseIDs(decodeStrings(m.KBIDs)), Status: m.Status, Total: m.Total, Done: m.Done,
+	return BatchJobView{ID: m.ID, Name: m.Name, KBIDs: parseIDs(decodeStrings(m.KBIDs)), AppID: m.AppID, Status: m.Status, Total: m.Total, Done: m.Done,
 		ResultFile: m.ResultFile, Error: m.Error, StartedAt: m.StartedAt, FinishedAt: m.FinishedAt, CreatedAt: m.CreatedAt}
 }
 
@@ -352,7 +353,7 @@ func (s *Service) CreateBatchJob(ctx context.Context, f BatchJobForm) (*BatchJob
 		return nil, badReq("问题列表不能为空（可填写，或用 fileName + content 导入 xlsx/csv）")
 	}
 	db := s.db.WithContext(ctx)
-	job := BatchJob{Name: strings.TrimSpace(f.Name), KBIDs: encodeStrings(trimAll(f.KBIDs)), Status: JobPending, Total: len(qs)}
+	job := BatchJob{Name: strings.TrimSpace(f.Name), KBIDs: encodeStrings(trimAll(f.KBIDs)), AppID: parseOneID(f.AppID), Status: JobPending, Total: len(qs)}
 	if err := db.Create(&job).Error; err != nil {
 		return nil, err
 	}
@@ -435,20 +436,38 @@ func (s *Service) RunBatchJob(ctx context.Context, id idgen.ID) (*BatchJobView, 
 	}
 	dep := ragpipeline.Deps{DB: s.db}
 	kbIDs := parseIDs(decodeStrings(job.KBIDs))
+	byApp := job.AppID != 0
+	var appSvc *ragapp.Service
+	if byApp {
+		appSvc = ragapp.NewService(s.db)
+	}
 	done := 0
 	for i := range items {
 		it := &items[i]
-		ans, aerr := ragpipeline.Ask(ctx, dep, ragpipeline.Request{KBIDs: kbIDs, Question: it.Question})
+		var content string
+		var cites []ragpipeline.Citation
+		var aerr error
+		if byApp {
+			var ans *ragapp.AskResult
+			if ans, aerr = appSvc.AskApp(ctx, job.AppID, it.Question); aerr == nil && ans != nil {
+				content, cites = ans.Answer, ans.Citations
+			}
+		} else {
+			var ans *ragpipeline.Answer
+			if ans, aerr = ragpipeline.Ask(ctx, dep, ragpipeline.Request{KBIDs: kbIDs, Question: it.Question}); aerr == nil && ans != nil {
+				content, cites = ans.Content, ans.Citations
+			}
+		}
 		if aerr != nil {
 			it.Status = JobFailed
 			it.Answer = ""
 			it.Citations = "[]"
 			it.Score = 0
-		} else if ans != nil {
-			masked, _ := ragguard.MaskPII(ans.Content)
+		} else {
+			masked, _ := ragguard.MaskPII(content)
 			it.Answer = masked
-			it.Citations = string(mustJSON(ans.Citations))
-			it.Score = topScore(ans.Citations)
+			it.Citations = string(mustJSON(cites))
+			it.Score = topScore(cites)
 			it.Status = JobSuccess
 		}
 		if err := db.Save(it).Error; err != nil {

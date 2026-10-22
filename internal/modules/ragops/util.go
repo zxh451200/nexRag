@@ -91,6 +91,19 @@ func parseIDs(list []string) []idgen.ID {
 	return out
 }
 
+// parseOneID 解析单个 ID 字符串；空串或非法返回 0。
+func parseOneID(s string) idgen.ID {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0
+	}
+	id, err := idgen.Parse(s)
+	if err != nil {
+		return 0
+	}
+	return id
+}
+
 // mustJSON 把任意值编码成 JSON；失败返回 null。
 func mustJSON(v any) json.RawMessage {
 	b, err := json.Marshal(v)

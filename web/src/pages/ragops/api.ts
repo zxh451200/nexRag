@@ -28,6 +28,21 @@ export interface EvalCaseForm {
   expected: string
   kbIds: string[]
 }
+export interface EvalCaseResult {
+  caseId: string
+  question: string
+  expected: string
+  answer: string
+  passed: boolean
+  similarity: number
+  citations: number
+  error?: string
+  faithfulness?: number
+  contextRecall?: number
+  contextPrecision?: number
+  answerRelevancy?: number
+}
+
 export interface EvalRun {
   id: string
   setId: string
@@ -39,7 +54,7 @@ export interface EvalRun {
   avgContextRecall?: number
   avgContextPrecision?: number
   avgAnswerRelevancy?: number
-  detail: unknown
+  detail: EvalCaseResult[]
   startedAt: string | null
   finishedAt: string | null
   createdAt: string

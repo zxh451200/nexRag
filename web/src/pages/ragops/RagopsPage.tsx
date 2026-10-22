@@ -43,6 +43,8 @@ import {
   type AlertRule,
   type BatchJob,
   type EvalCase,
+  type EvalCaseResult,
+  type EvalRun,
   type EvalSet,
   type Gap,
   type GuardCheckResult,
@@ -132,6 +134,7 @@ function EvalTab() {
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<EvalSet | null>(null)
   const [casesFor, setCasesFor] = useState('')
+  const [detailFor, setDetailFor] = useState<EvalRun | null>(null)
 
   const onDelete = async (ids: string[]) => {
     if (!(await confirm({ destructive: true, description: t('common.deleteConfirm') }))) return
@@ -158,7 +161,7 @@ function EvalTab() {
     { key: 'description', title: t('ragops.field.description'), mobile: 'sub' },
     { key: 'caseCount', title: t('ragops.field.caseCount'), mobile: 'hidden' },
   ]
-  const runCols: Column<EvalRunRow>[] = [
+  const runCols: Column<EvalRun>[] = [
     { key: 'setId', title: t('ragops.eval.setName'), mobile: 'title' },
     { key: 'status', title: t('ragops.field.status'), mobile: 'sub', render: (r) => <Badge variant={r.status === 'success' ? 'success' : r.status === 'failed' ? 'destructive' : 'secondary'}>{r.status}</Badge> },
     { key: 'score', title: t('ragops.eval.score'), render: (r) => <span className="tabular-nums">{r.score.toFixed(2)}</span> },
@@ -223,16 +226,52 @@ function EvalTab() {
 
       <div>
         <div className="mb-2 text-sm font-medium">{t('ragops.eval.runsTitle')}</div>
-        <DataTable columns={runCols} data={runs.data?.list ?? []} rowKey="id" loading={runs.isLoading} pagination={false} emptyText={t('ragops.eval.emptyRuns')} />
+        <DataTable columns={runCols} data={runs.data?.list ?? []} rowKey="id" loading={runs.isLoading} pagination={false} emptyText={t('ragops.eval.emptyRuns')} rowActions={(r) => (<Button variant="ghost" size="sm" onClick={() => setDetailFor(r)}>{t('ragops.eval.detail')}</Button>)} />
       </div>
 
       <EvalSetDialog open={formOpen} onOpenChange={setFormOpen} editing={editing} />
       <CasesDialog setId={casesFor} open={!!casesFor} onOpenChange={(o) => { if (!o) setCasesFor('') }} />
+      <EvalRunDetailDialog run={detailFor} onOpenChange={(o) => { if (!o) setDetailFor(null) }} />
     </div>
   )
 }
 
-type EvalRunRow = { id: string; setId: string; status: string; score: number; passed: number; total: number; avgFaithfulness?: number; avgContextRecall?: number; avgContextPrecision?: number; avgAnswerRelevancy?: number }
+function MetricBox({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border p-3">
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className="mt-1 text-lg font-semibold tabular-nums">{value}</div>
+    </div>
+  )
+}
+
+function EvalRunDetailDialog({ run, onOpenChange }: { run: EvalRun | null; onOpenChange: (o: boolean) => void }) {
+  const { t } = useTranslation()
+  const cases: EvalCaseResult[] = run && Array.isArray(run.detail) ? run.detail : []
+  const cols: Column<EvalCaseResult>[] = [
+    { key: 'question', title: t('ragops.field.question'), mobile: 'title' },
+    { key: 'result', title: t('ragops.eval.result'), mobile: 'sub', render: (r) => (<Badge variant={r.passed ? 'success' : 'secondary'}>{r.passed ? t('ragops.eval.pass') : t('ragops.eval.fail')}</Badge>) },
+    { key: 'answer', title: t('ragops.eval.answer'), mobile: 'hidden', render: (r) => (<span className="line-clamp-3 break-all text-xs">{r.answer || r.error || '-'}</span>) },
+    { key: 'similarity', title: t('ragops.eval.similarity'), mobile: 'hidden', render: (r) => (<span className="tabular-nums">{(r.similarity ?? 0).toFixed(2)}</span>) },
+    { key: 'faithfulness', title: t('ragops.eval.faithfulness'), mobile: 'hidden', render: (r) => (<span className="tabular-nums">{(r.faithfulness ?? 0).toFixed(2)}</span>) },
+    { key: 'contextRecall', title: t('ragops.eval.contextRecall'), mobile: 'hidden', render: (r) => (<span className="tabular-nums">{(r.contextRecall ?? 0).toFixed(2)}</span>) },
+  ]
+  return (
+    <ResponsiveDialog open={!!run} onOpenChange={onOpenChange} title={t('ragops.eval.detailTitle')}>
+      {run ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+            <MetricBox label={t('ragops.eval.score')} value={run.score.toFixed(2)} />
+            <MetricBox label={t('ragops.eval.passed')} value={run.passed + '/' + run.total} />
+            <MetricBox label={t('ragops.eval.faithfulness')} value={(run.avgFaithfulness ?? 0).toFixed(2)} />
+            <MetricBox label={t('ragops.eval.contextPrecision')} value={(run.avgContextPrecision ?? 0).toFixed(2)} />
+          </div>
+          <DataTable columns={cols} data={cases} rowKey="caseId" pagination={false} emptyText={t('ragops.eval.emptyRuns')} />
+        </div>
+      ) : null}
+    </ResponsiveDialog>
+  )
+}
 
 // ---------- 用量 ----------
 function UsageTab() {

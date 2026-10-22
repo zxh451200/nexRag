@@ -51,6 +51,13 @@
       "contextRecall": "Context recall",
       "contextPrecision": "Context precision",
       "answerRelevancy": "Answer relevancy",
+      "detail": "Details",
+      "detailTitle": "Evaluation details",
+      "result": "Result",
+      "answer": "Answer",
+      "similarity": "Similarity",
+      "pass": "Pass",
+      "fail": "Fail",
       "emptySets": "No eval sets",
       "emptyCases": "No cases",
       "emptyRuns": "No runs"

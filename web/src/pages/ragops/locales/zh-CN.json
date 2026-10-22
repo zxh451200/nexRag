@@ -51,6 +51,13 @@
       "contextRecall": "上下文召回",
       "contextPrecision": "上下文精度",
       "answerRelevancy": "答案相关性",
+      "detail": "详情",
+      "detailTitle": "评测详情",
+      "result": "结果",
+      "answer": "回答",
+      "similarity": "相似度",
+      "pass": "通过",
+      "fail": "未通过",
       "emptySets": "暂无评测集",
       "emptyCases": "暂无用例",
       "emptyRuns": "暂无评测记录"

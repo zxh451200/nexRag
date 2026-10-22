@@ -136,7 +136,7 @@
         "kind": "Kind",
         "target": "Target workflow",
         "intervalSec": "Interval (sec)",
-        "cron": "cron (every N minutes: */N * * * *)",
+        "cron": "cron (min hour dom mon dow, e.g. */5 * * * * or 0 9 * * 1-5)",
         "event": "Event",
         "secret": "Webhook secret",
         "question": "Runtime question",
@@ -145,7 +145,8 @@
         "status": "Status",
         "source": "Source",
         "message": "Message",
-        "firedAt": "Fired at"
+        "firedAt": "Fired at",
+        "nextFire": "Next run"
       },
       "kind": { "schedule": "Schedule", "webhook": "Webhook", "event": "Event" }
     },

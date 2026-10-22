@@ -136,7 +136,7 @@
         "kind": "类型",
         "target": "目标工作流",
         "intervalSec": "定时间隔（秒）",
-        "cron": "cron（每 N 分钟：*/N * * * *）",
+        "cron": "cron（分 时 日 月 周，如 */5 * * * * 或 0 9 * * 1-5）",
         "event": "事件",
         "secret": "Webhook 密钥",
         "question": "运行时问题",
@@ -145,7 +145,8 @@
         "status": "状态",
         "source": "来源",
         "message": "信息",
-        "firedAt": "触发时间"
+        "firedAt": "触发时间",
+        "nextFire": "下次触发"
       },
       "kind": { "schedule": "定时", "webhook": "Webhook", "event": "事件" }
     },

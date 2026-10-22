@@ -45,6 +45,7 @@ type Trigger struct {
 	Secret      string     "gorm:\"column:secret\""
 	Enabled     bool       "gorm:\"column:enabled\""
 	LastFiredAt *time.Time "gorm:\"column:last_fired_at\""
+	NextFireAt  *time.Time "gorm:\"column:next_fire_at\""
 }
 
 // TableName 指定表名。
@@ -77,6 +78,7 @@ type TriggerView struct {
 	HasSecret   bool       "json:\"hasSecret\""
 	Enabled     bool       "json:\"enabled\""
 	LastFiredAt *time.Time "json:\"lastFiredAt\""
+	NextFireAt  *time.Time "json:\"nextFireAt\""
 	CreatedAt   time.Time  "json:\"createdAt\""
 	UpdatedAt   time.Time  "json:\"updatedAt\""
 }
@@ -125,7 +127,7 @@ func toTriggerView(m *Trigger) TriggerView {
 	return TriggerView{
 		ID: m.ID, Name: m.Name, Kind: m.Kind, Cron: m.Cron, IntervalSec: m.IntervalSec,
 		Event: m.Event, Target: m.Target, Question: m.Question, HasSecret: m.Secret != "",
-		Enabled: m.Enabled, LastFiredAt: m.LastFiredAt, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
+		Enabled: m.Enabled, LastFiredAt: m.LastFiredAt, NextFireAt: m.NextFireAt, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
 	}
 }
 
@@ -202,6 +204,9 @@ func validateTrigger(m *Trigger) error {
 		if m.IntervalSec <= 0 && strings.TrimSpace(m.Cron) == "" {
 			return badReq("schedule trigger needs intervalSec or cron")
 		}
+		if c := strings.TrimSpace(m.Cron); c != "" && !cronValid(c) {
+			return badReq("invalid cron expression: " + c)
+		}
 	case TriggerWebhook:
 		// 密钥在创建时自动生成，无需额外校验。
 	case TriggerEvent:
@@ -235,6 +240,14 @@ func (s *Service) SaveTrigger(ctx context.Context, id idgen.ID, f TriggerForm) (
 	}
 	if m.Kind == TriggerWebhook && strings.TrimSpace(m.Secret) == "" {
 		m.Secret = newTriggerSecret()
+	}
+	if m.Kind == TriggerSchedule {
+		m.NextFireAt = nil
+		if c := strings.TrimSpace(m.Cron); c != "" {
+			if n, ok := cronNext(time.Now(), c); ok {
+				m.NextFireAt = &n
+			}
+		}
 	}
 	db := s.db.WithContext(ctx)
 	if id == 0 {
@@ -467,6 +480,10 @@ func (e *triggerEngine) tick() {
 		if interval <= 0 {
 			interval = triggerCronInterval(t.Cron)
 		}
+		if interval <= 0 {
+			e.tickCron(ctx, skip, t, now)
+			continue
+		}
 		if !scheduleDue(t.LastFiredAt, interval, now) {
 			continue
 		}
@@ -480,6 +497,27 @@ func (e *triggerEngine) tick() {
 		if _, err := e.svc.fire(ctx, t, "schedule", ""); err != nil {
 			e.log.Warn("ragorch: trigger schedule fire failed", zap.String("trigger", t.ID.String()), zap.Error(err))
 		}
+	}
+}
+
+// tickCron 处理「通用 cron 表达式」的定时触发器：以 next_fire_at 为绝对到点，数据库原子更新抢占（跨实例一次）。
+func (e *triggerEngine) tickCron(ctx context.Context, skip context.Context, t *Trigger, now time.Time) {
+	if t.NextFireAt != nil && t.NextFireAt.After(now) {
+		return
+	}
+	nf, ok := cronNext(now, t.Cron)
+	if !ok {
+		return
+	}
+	res := e.db.WithContext(skip).Model(&Trigger{}).
+		Where("id = ? AND enabled = ?", int64(t.ID), true).
+		Where("next_fire_at IS NULL OR next_fire_at <= ?", now).
+		Updates(map[string]any{"last_fired_at": now, "next_fire_at": nf})
+	if res.Error != nil || res.RowsAffected == 0 {
+		return
+	}
+	if _, err := e.svc.fire(ctx, t, "schedule", ""); err != nil {
+		e.log.Warn("ragorch: trigger schedule cron fire failed", zap.String("trigger", t.ID.String()), zap.Error(err))
 	}
 }
 

@@ -223,7 +223,9 @@ export function TriggersDialog({ open, onOpenChange }: { open: boolean; onOpenCh
       render: (r) => (
         <span className="text-xs text-muted-foreground">
           {r.kind === "schedule"
-            ? (r.intervalSec > 0 ? r.intervalSec + "s" : r.cron)
+            ? (r.intervalSec > 0
+              ? r.intervalSec + "s"
+              : r.cron + (r.nextFireAt ? " · " + t("ragorch.trigger.field.nextFire") + " " + new Date(r.nextFireAt).toLocaleString() : ''))
             : r.kind === "webhook"
               ? (r.hasSecret ? t("ragorch.trigger.field.hasSecret") : "-")
               : r.event}

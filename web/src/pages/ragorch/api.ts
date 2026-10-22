@@ -219,6 +219,7 @@ export interface Trigger {
   hasSecret: boolean
   enabled: boolean
   lastFiredAt: string | null
+  nextFireAt?: string | null
   createdAt: string
   updatedAt: string
 }

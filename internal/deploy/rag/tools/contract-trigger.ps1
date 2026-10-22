@@ -49,6 +49,13 @@ try {
   if ($logs.Status -eq 200 -and [int]$logs.Json.data.total -ge 1) { Ok ("触发记录 total=" + $logs.Json.data.total) }
   else { Bad "触发记录" ($logs.Status.ToString() + " " + $logs.Raw) }
 
+  $cr = Req POST "$Api/ragorches/triggers" @{ name = "ct-cron"; kind = "schedule"; cron = "*/5 * * * *"; target = "$wfId"; question = "cron"; enabled = $true } $H
+  if ($cr.Status -eq 200 -and $null -ne $cr.Json.data.nextFireAt) { $created.triggers += $cr.Json.data.id; Ok ("建 cron 触发器, nextFireAt=" + $cr.Json.data.nextFireAt) }
+  else { Bad "建 cron 触发器" ($cr.Status.ToString() + " " + $cr.Raw) }
+
+  $crBad = Req POST "$Api/ragorches/triggers" @{ name = "ct-cron-bad"; kind = "schedule"; cron = "bad expr"; target = "$wfId" } $H
+  if ($crBad.Status -eq 400) { Ok "非法 cron 拒绝 (400)" } else { Bad "cron 校验" ("期望 400，实得 " + $crBad.Status) }
+
   $hookSecret = "smoke-secret-123"
   $wh = Req POST "$Api/ragorches/triggers" @{ name = "ct-webhook"; kind = "webhook"; target = "$wfId"; question = "hook"; secret = $hookSecret; enabled = $true } $H
   if ($wh.Status -ne 200) { throw "建 Webhook 触发器失败: " + $wh.Raw }

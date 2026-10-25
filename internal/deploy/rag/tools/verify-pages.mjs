@@ -3,7 +3,7 @@
 //   RAGV_BASE=http://127.0.0.1:5173 RAGV_OUT=D:\...\data\rag-verify \
 //   RAGV_CHROME="C:\Program Files\Google\Chrome\Application\chrome.exe" node verify-pages.mjs
 // 依赖：playwright-core（仓库外安装即可），本机 Chrome/Edge。
-import { chromium, firefox } from 'playwright-core';
+import { chromium, firefox, webkit } from 'playwright-core';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -90,7 +90,11 @@ async function login(page) {
 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
-  const browser = BROWSER === 'firefox' ? await firefox.launch({ headless: true }) : await chromium.launch(launchOpts);
+  const browser = BROWSER === 'firefox'
+    ? await firefox.launch({ headless: true })
+    : BROWSER === 'webkit'
+      ? await webkit.launch({ headless: true })
+      : await chromium.launch(launchOpts);
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
   const consoleErrors = []; const failedReqs = []; const apiCalls = [];
   page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 300)); });

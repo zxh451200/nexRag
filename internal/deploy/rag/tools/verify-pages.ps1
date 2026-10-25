@@ -13,8 +13,8 @@ param(
   [switch]$Chat,
   [switch]$Ui,
   [switch]$SkipServerStart,
-  # 浏览器：chrome（默认，用 RAGV_CHROME 路径）/ edge（Playwright channel=msedge）/ firefox（需 playwright install firefox）。
-  [ValidateSet('chrome', 'edge', 'firefox')][string]$Browser = 'chrome',
+  # 浏览器：chrome（默认，用 RAGV_CHROME 路径）/ edge（Playwright channel=msedge）/ firefox / webkit（需 playwright install）。
+  [ValidateSet('chrome', 'edge', 'firefox', 'webkit')][string]$Browser = 'chrome',
   # 视觉基线：首次用 -UpdateBaseline 生成；之后自动逐页像素对比（超过阈值即失败）。
   [string]$BaselineDir,
   [switch]$UpdateBaseline,

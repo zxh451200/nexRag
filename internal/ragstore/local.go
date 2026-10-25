@@ -2,8 +2,10 @@ package ragstore
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -140,4 +142,40 @@ func (s *localStore) Delete(_ context.Context, key string) error {
 // PresignGet 本地存储无签名 URL，返回空串 + nil（调用方回退到 /blob 回源）。
 func (s *localStore) PresignGet(_ context.Context, _ string, _ time.Duration) (string, error) {
 	return "", nil
+}
+
+// List 遍历本地目录，返回 key 以 prefix 开头的文件；按 key 升序。目录不存在返回空列表。
+func (s *localStore) List(_ context.Context, prefix string) ([]Object, error) {
+	out := []Object{}
+	root := s.dir
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, werr error) error {
+		if werr != nil {
+			if os.IsNotExist(werr) {
+				return nil
+			}
+			return werr
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, rerr := filepath.Rel(root, p)
+		if rerr != nil {
+			return rerr
+		}
+		key := filepath.ToSlash(rel)
+		if prefix != "" && !strings.HasPrefix(key, prefix) {
+			return nil
+		}
+		info, ierr := d.Info()
+		if ierr != nil {
+			return nil
+		}
+		out = append(out, Object{Key: key, Size: info.Size(), ModifiedAt: info.ModTime().UTC()})
+		return nil
+	})
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out, nil
 }

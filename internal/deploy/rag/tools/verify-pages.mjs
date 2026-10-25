@@ -3,19 +3,26 @@
 //   RAGV_BASE=http://127.0.0.1:5173 RAGV_OUT=D:\...\data\rag-verify \
 //   RAGV_CHROME="C:\Program Files\Google\Chrome\Application\chrome.exe" node verify-pages.mjs
 // 依赖：playwright-core（仓库外安装即可），本机 Chrome/Edge。
-import { chromium } from 'playwright-core';
+import { chromium, firefox } from 'playwright-core';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const BASE = process.env.RAGV_BASE || 'http://127.0.0.1:5173';
 const OUT = process.env.RAGV_OUT || 'data/rag-verify';
 const CHROME = process.env.RAGV_CHROME || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const BROWSER = (process.env.RAGV_BROWSER || 'chrome').toLowerCase();
 const ROUTES = (process.env.RAGV_ROUTES || 'ragkb,ragdoc,ragchat,ragmodel,ragagent,ragorch,ragapp,ragapi,ragchannel,ragops,ragvoice,ragmemory').split(',').filter(Boolean);
 const RAGV_USER = process.env.RAGV_USER || 'admin';
 const RAGV_PASS = process.env.RAGV_PASS || 'Admin@12345';
+const RAGV_TOKEN = process.env.RAGV_TOKEN || '';
+const RAGV_REFRESH = process.env.RAGV_REFRESH || '';
 
 const launchOpts = { headless: true };
-if (fs.existsSync(CHROME)) launchOpts.executablePath = CHROME;
+if (BROWSER === 'edge') {
+  launchOpts.channel = 'msedge';
+} else if (fs.existsSync(CHROME)) {
+  launchOpts.executablePath = CHROME;
+}
 
 async function dismissPopups(page) {
   for (let i = 0; i < 8; i++) {
@@ -44,6 +51,17 @@ async function fillStable(page, sel, val) {
 }
 
 async function login(page) {
+  // 可选：RAGV_TOKEN 直接注入 token（绕过 UI 登录；多浏览器 / 防爆破验证码场景更稳）。
+  if (RAGV_TOKEN) {
+    await page.goto(BASE + '/', { waitUntil: 'domcontentloaded', timeout: 90000 });
+    await page.evaluate(([a, r]) => {
+      localStorage.setItem('nex-access-token', a);
+      if (r) localStorage.setItem('nex-refresh-token', r);
+    }, [RAGV_TOKEN, RAGV_REFRESH]);
+    await page.goto(BASE + '/dashboard', { waitUntil: 'domcontentloaded', timeout: 90000 });
+    await page.waitForTimeout(2500);
+    return page.url();
+  }
   // 首屏可能撞上 vite 依赖预构建（首次加载很慢）：给足超时并允许重试一次，避免误判为失败。
   let lastErr = null;
   for (let attempt = 1; attempt <= 3; attempt++) {
@@ -72,7 +90,7 @@ async function login(page) {
 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
-  const browser = await chromium.launch(launchOpts);
+  const browser = BROWSER === 'firefox' ? await firefox.launch({ headless: true }) : await chromium.launch(launchOpts);
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
   const consoleErrors = []; const failedReqs = []; const apiCalls = [];
   page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 300)); });
@@ -98,6 +116,8 @@ async function login(page) {
     try {
       await page.goto(BASE + '/' + r, { waitUntil: 'domcontentloaded', timeout: 45000 });
       await page.waitForTimeout(2500);
+      // 等骨架屏消失再截图（ragchat 等页面首屏异步加载较慢，过早截图会拍到 skeleton，视觉基线不稳定）。
+      await page.waitForFunction(() => !document.querySelector('.animate-pulse'), null, { timeout: 15000 }).catch(() => {});
       await dismissPopups(page);
       await page.waitForTimeout(800);
       const text = (await page.innerText('body')) || '';
@@ -115,6 +135,7 @@ async function login(page) {
       try {
         await page.goto(BASE + '/' + r, { waitUntil: 'domcontentloaded', timeout: 45000 });
         await page.waitForTimeout(2000);
+        await page.waitForFunction(() => !document.querySelector('.animate-pulse'), null, { timeout: 15000 }).catch(() => {});
         const text = (await page.innerText('body')) || '';
         await page.screenshot({ path: path.join(OUT, r + '-mobile.png'), fullPage: true });
         const bad = /Internal Server Error|Unexpected Application Error|页面出错|Something went wrong/i.test(text);

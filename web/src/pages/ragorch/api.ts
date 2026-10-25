@@ -280,10 +280,11 @@ export function useFireTrigger() {
   })
 }
 
-export function useTriggerLogs(id: string | null) {
+export function useTriggerLogs(id: string | null, page = 1, pageSize = 20) {
   return useQuery({
-    queryKey: [...KEY, 'trigger-logs', id],
-    queryFn: () => api.get<Page<TriggerLog>>('/ragorches/triggers/' + id + '/logs', { page: 1, pageSize: 50 }),
+    queryKey: [...KEY, 'trigger-logs', id, page, pageSize],
+    queryFn: () => api.get<Page<TriggerLog>>('/ragorches/triggers/' + id + '/logs', { page, pageSize }),
     enabled: !!id,
+    placeholderData: keepPreviousData,
   })
 }

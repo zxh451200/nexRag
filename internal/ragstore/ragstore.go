@@ -17,6 +17,13 @@ import (
 	"time"
 )
 
+// Object 是对象存储里的一个对象（List 的结果）。
+type Object struct {
+	Key        string
+	Size       int64
+	ModifiedAt time.Time
+}
+
 // Store 是对象存储抽象。
 type Store interface {
 	Put(ctx context.Context, key string, data []byte) error
@@ -24,6 +31,8 @@ type Store interface {
 	Stat(ctx context.Context, key string) (int64, error)
 	Delete(ctx context.Context, key string) error
 	PresignGet(ctx context.Context, key string, ttl time.Duration) (string, error)
+	// List 返回 key 以 prefix 开头的对象；按 key 升序。local 与 s3 均实现。
+	List(ctx context.Context, prefix string) ([]Object, error)
 }
 
 // Config 是对象存储配置。

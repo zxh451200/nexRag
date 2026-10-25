@@ -153,7 +153,8 @@ func toMessageView(m *Message) MessageView {
 	return MessageView{
 		ID: m.ID, ConversationID: m.ConversationID, Role: m.Role, Content: m.Content,
 		Citations: rawJSON(m.Citations), Tokens: m.Tokens, LatencyMs: m.LatencyMs,
-		Feedback: m.Feedback, FeedbackComment: m.FeedbackComment, GuardHit: m.GuardHit, CreatedAt: m.CreatedAt,
+		Feedback: m.Feedback, FeedbackComment: m.FeedbackComment, GuardHit: m.GuardHit,
+		Trace: rawJSON(m.Trace), CreatedAt: m.CreatedAt,
 	}
 }
 
@@ -188,8 +189,8 @@ func (s *Service) history(ctx context.Context, conversationID idgen.ID, limit in
 }
 
 // appendMessage 写一条消息，并同步会话的 message_count / last_message_at。question / topScore 仅助手回答有意义（供 ragops 知识缺口分析）。
-func (s *Service) appendMessage(ctx context.Context, convID idgen.ID, role, content, citations, guardHit, question string, topScore float64, tokens, latency int) (*Message, error) {
-	m := Message{ConversationID: convID, Role: role, Content: content, Citations: citations, GuardHit: guardHit, Question: question, TopScore: topScore, Tokens: tokens, LatencyMs: latency}
+func (s *Service) appendMessage(ctx context.Context, convID idgen.ID, role, content, citations, guardHit, question string, topScore float64, tokens, latency int, trace string) (*Message, error) {
+	m := Message{ConversationID: convID, Role: role, Content: content, Citations: citations, GuardHit: guardHit, Question: question, TopScore: topScore, Tokens: tokens, LatencyMs: latency, Trace: trace}
 	now := time.Now()
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&m).Error; err != nil {

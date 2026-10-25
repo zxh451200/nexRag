@@ -5,6 +5,8 @@ import (
 	"gorm.io/gorm"
 
 	"nextrag--git/core"
+
+	"nextrag--git/internal/ragtrace"
 	logmod "nextrag--git/modules/log"
 )
 
@@ -37,6 +39,8 @@ func audit(name, typ string) gin.HandlerFunc {
 // Register：控制面在受保护组 r（要求登录）；对外 OpenAI 兼容端点在 d.Public（匿名）。
 // 对外完整前缀是 /api/v1/v1（模块路由挂在 /api/v1 下的 /v1），详见 README.md。
 func (module) Register(r *gin.RouterGroup, d *core.Deps) {
+	ragtrace.Install(r)
+	ragtrace.InstallPublic(d.Public)
 	h := NewHandler(NewService(d.DB))
 
 	// API Key 控制面

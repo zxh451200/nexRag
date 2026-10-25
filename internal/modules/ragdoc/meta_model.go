@@ -46,14 +46,15 @@ func (Annotation) TableName() string { return "biz_rag_annotation" }
 // SyncSource 对应表 biz_rag_sync_source：外部数据源接入配置。
 type SyncSource struct {
 	database.TenantModel
-	KBID       idgen.ID   `gorm:"column:kb_id"`
-	Kind       string     `gorm:"column:kind"`
-	Name       string     `gorm:"column:name"`
-	Config     string     `gorm:"column:config"`
-	Enabled    bool       `gorm:"column:enabled"`
-	Status     string     `gorm:"column:status"`
-	LastSyncAt *time.Time `gorm:"column:last_sync_at"`
-	// LastHash 存上次同步各条目的 {名称: sha256} JSON 映射，用于变更检测（可空）。
+	KBID        idgen.ID   `gorm:"column:kb_id"`
+	Kind        string     `gorm:"column:kind"`
+	Name        string     `gorm:"column:name"`
+	Config      string     `gorm:"column:config"`
+	Enabled     bool       `gorm:"column:enabled"`
+	Status      string     `gorm:"column:status"`
+	LastSyncAt  *time.Time `gorm:"column:last_sync_at"`
+	IntervalSec int        `gorm:"column:interval_sec"` // 同步间隔（秒），默认 86400；缺省走环境变量 NEXRAG_SELFHEAL_SYNC_INTERVAL_SEC
+	// LastHash 存上次同步各条目的 {名称：sha256} JSON 映射，用于变更检测（可空）。
 	LastHash string `gorm:"column:last_hash"`
 	// LastCount 存上次同步抓到的条目总数。
 	LastCount int `gorm:"column:last_count"`

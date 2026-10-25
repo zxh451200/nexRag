@@ -106,26 +106,48 @@ func htmlScript(cfgJSON string) string {
 }
 
 // widgetJS 返回可嵌入任意站点的挂件脚本：注入悬浮按钮 + iframe（指向公开页）。
+// 支持 /ragapps/public/widget.js 与 /ragapps/widget.js 两个路径；token 可来自 data-app-token /
+// data-token / ?token=；base 可用 data-base-url 覆盖（默认从脚本 URL 推导）。
 func widgetJS() string {
-	return "(function(){\n" +
-		"var s = document.currentScript; if(!s){ return; }\n" +
-		"var src = s.src || ''; var token = '';\n" +
-		"var qi = src.indexOf('?');\n" +
-		"if(qi >= 0){ var parts = src.slice(qi+1).split('&'); for(var i=0;i<parts.length;i++){ var kv = parts[i].split('='); if(kv[0] === 'token'){ token = decodeURIComponent(kv[1] || ''); } } }\n" +
-		"if(!token){ token = s.getAttribute('data-token') || ''; }\n" +
-		"if(!token){ return; }\n" +
-		"var base = src;\n" +
-		"var cut = base.indexOf('?'); if(cut >= 0){ base = base.slice(0, cut); }\n" +
-		"cut = base.lastIndexOf('/ragapps/public/widget.js'); if(cut >= 0){ base = base.slice(0, cut); }\n" +
-		"var page = base + '/ragapps/public/' + encodeURIComponent(token);\n" +
-		"if(window.__nexragWidget){ return; } window.__nexragWidget = true;\n" +
-		"var style = document.createElement('style');\n" +
-		"style.textContent = '#nexrag-fab{position:fixed;inset-inline-end:20px;inset-block-end:20px;width:56px;height:56px;border-radius:50%;border:0;background:#2563eb;color:#fff;font-size:22px;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.25);z-index:2147483647}#nexrag-box{position:fixed;inset-inline-end:20px;inset-block-end:88px;width:380px;max-width:calc(100vw - 40px);height:560px;max-height:calc(100vh - 120px);border:1px solid #e5e7eb;border-radius:14px;overflow:hidden;box-shadow:0 12px 40px rgba(0,0,0,.28);background:#fff;display:none;z-index:2147483647}#nexrag-box iframe{width:100%;height:100%;border:0}';\n" +
-		"document.head.appendChild(style);\n" +
-		"var box = document.createElement('div'); box.id='nexrag-box';\n" +
-		"var frame = document.createElement('iframe'); frame.src = page; frame.setAttribute('title','AI 助手'); box.appendChild(frame);\n" +
-		"var fab = document.createElement('button'); fab.id='nexrag-fab'; fab.type='button'; fab.setAttribute('aria-label','打开 AI 助手'); fab.textContent='💬';\n" +
-		"fab.addEventListener('click', function(){ box.style.display = (box.style.display === 'block') ? 'none' : 'block'; });\n" +
-		"document.body.appendChild(box); document.body.appendChild(fab);\n" +
-		"})();\n"
+	return `(function(){
+  'use strict';
+  var s = document.currentScript;
+  if(!s){ return; }
+  var token = s.getAttribute('data-app-token') || s.getAttribute('data-token') || '';
+  var src = s.src || '';
+  var qi = src.indexOf('?');
+  if(!token && qi >= 0){
+    var parts = src.slice(qi + 1).split('&');
+    for(var i = 0; i < parts.length; i++){
+      var kv = parts[i].split('=');
+      if(kv[0] === 'token'){ token = decodeURIComponent(kv[1] || ''); }
+    }
+  }
+  if(!token){ return; }
+  var base = s.getAttribute('data-base-url') || '';
+  if(!base){
+    base = src;
+    if(qi >= 0){ base = base.slice(0, qi); }
+    var cut = base.indexOf('/ragapps/');
+    if(cut >= 0){ base = base.slice(0, cut); }
+  }
+  base = base.replace(/\/+$/, '');
+  var title = s.getAttribute('data-title') || 'AI 助手';
+  var left = s.getAttribute('data-position') === 'left';
+  if(window.__nexragWidget){ return; }
+  window.__nexragWidget = true;
+  var style = document.createElement('style');
+  style.textContent = '#nexrag-fab{position:fixed;inset-inline-' + (left ? 'start' : 'end') + ':20px;inset-block-end:20px;width:56px;height:56px;border-radius:50%;border:0;background:#2563eb;color:#fff;font-size:22px;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.25);z-index:2147483647}#nexrag-box{position:fixed;inset-inline-' + (left ? 'start' : 'end') + ':20px;inset-block-end:88px;width:380px;max-width:calc(100vw - 40px);height:560px;max-height:calc(100vh - 120px);border:1px solid #e5e7eb;border-radius:14px;overflow:hidden;box-shadow:0 12px 40px rgba(0,0,0,.28);background:#fff;display:none;z-index:2147483647}#nexrag-box iframe{width:100%;height:100%;border:0}@media(max-width:640px){#nexrag-box{inset-inline-start:12px;inset-inline-end:12px;width:auto;height:70vh;max-height:none}}';
+  document.head.appendChild(style);
+  var box = document.createElement('div'); box.id = 'nexrag-box';
+  var frame = document.createElement('iframe'); frame.src = base + '/ragapps/public/' + encodeURIComponent(token); frame.setAttribute('title', title); box.appendChild(frame);
+  var fab = document.createElement('button'); fab.id = 'nexrag-fab'; fab.type = 'button'; fab.setAttribute('aria-label', title); fab.setAttribute('aria-expanded', 'false'); fab.textContent = '💬';
+  fab.addEventListener('click', function(){
+    var open = box.style.display !== 'block';
+    box.style.display = open ? 'block' : 'none';
+    fab.setAttribute('aria-expanded', String(open));
+  });
+  document.addEventListener('keydown', function(e){ if(e.key === 'Escape'){ box.style.display = 'none'; fab.setAttribute('aria-expanded', 'false'); } });
+  document.body.appendChild(box); document.body.appendChild(fab);
+})();`
 }

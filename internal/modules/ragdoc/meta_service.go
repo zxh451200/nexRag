@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +19,15 @@ import (
 
 // secretMask 与 ragmodel / 前端打码值一致。
 const secretMask = "********"
+
+// defaultSyncIntervalSeconds 是数据源缺省同步间隔（秒）。可用环境变量 NEXRAG_SELFHEAL_SYNC_INTERVAL_SEC 覆盖。
+func defaultSyncIntervalSeconds() int {
+	d, _ := strconv.Atoi(strings.TrimSpace(os.Getenv("NEXRAG_SELFHEAL_SYNC_INTERVAL_SEC")))
+	if d <= 0 {
+		return 86400 // 一天
+	}
+	return d
+}
 
 // 数据源同步状态与标注状态取值。
 const (
@@ -321,7 +332,7 @@ func toSyncSourceView(m *SyncSource) SyncSourceView {
 	return SyncSourceView{
 		ID: m.ID, KBID: m.KBID, Kind: m.Kind, Name: m.Name,
 		Config: maskConfig(decodeConfig(m.Config)), Enabled: m.Enabled, Status: m.Status,
-		LastSyncAt: m.LastSyncAt, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
+		LastSyncAt: m.LastSyncAt, IntervalSec: m.IntervalSec, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
 	}
 }
 
@@ -407,7 +418,11 @@ func (s *Service) SaveSyncSource(ctx context.Context, id idgen.ID, f SyncSourceF
 		if f.Enabled != nil {
 			enabled = *f.Enabled
 		}
-		m := SyncSource{KBID: kbID, Kind: kind, Name: name, Config: string(raw), Enabled: enabled, Status: syncStatusIdle}
+		intervalSec := defaultSyncIntervalSeconds()
+		if f.IntervalSec != nil && *f.IntervalSec > 0 {
+			intervalSec = *f.IntervalSec
+		}
+		m := SyncSource{KBID: kbID, Kind: kind, Name: name, Config: string(raw), Enabled: enabled, Status: syncStatusIdle, IntervalSec: intervalSec}
 		if err := s.db.WithContext(ctx).Create(&m).Error; err != nil {
 			return nil, err
 		}
@@ -417,6 +432,9 @@ func (s *Service) SaveSyncSource(ctx context.Context, id idgen.ID, f SyncSourceF
 	cur.KBID, cur.Kind, cur.Name, cur.Config = kbID, kind, name, string(raw)
 	if f.Enabled != nil {
 		cur.Enabled = *f.Enabled
+	}
+	if f.IntervalSec != nil && *f.IntervalSec > 0 {
+		cur.IntervalSec = *f.IntervalSec
 	}
 	if err := s.db.WithContext(ctx).Save(cur).Error; err != nil {
 		return nil, err

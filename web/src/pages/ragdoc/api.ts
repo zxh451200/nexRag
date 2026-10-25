@@ -17,6 +17,9 @@ export interface Ragdoc {
   chunkCount: number
   enabled: boolean
   lastError: string
+  hasText: boolean
+  textChars: number
+  textSource: string
   expireAt: string | null
   createdAt: string
   updatedAt: string
@@ -115,6 +118,7 @@ export interface SyncSource {
   enabled: boolean
   status: string
   lastSyncAt: string | null
+  intervalSec: number
   createdAt: string
   updatedAt: string
 }
@@ -124,7 +128,8 @@ export interface SyncSourceForm {
   kind: SyncSourceKind
   name: string
   config: Record<string, string>
-  enabled: boolean
+  enabled?: boolean
+  intervalSec?: number
 }
 
 export type SyncSourceQuery = PageQuery
@@ -161,6 +166,50 @@ export function useRagdocChunks(id: string, enabled: boolean) {
     queryKey: [...KEY, 'chunks', id],
     queryFn: () => api.get<Chunk[]>(`/ragdocs/${id}/chunks`),
     enabled: enabled && !!id,
+  })
+}
+
+export interface DocumentText {
+  text: string
+  source: string
+  chars: number
+}
+
+export interface MultiImageItem {
+  filename: string
+  contentType: string
+  content: string
+}
+
+export interface MultiImageForm {
+  kbId: string
+  title: string
+  images: MultiImageItem[]
+  expireAt?: string | null
+}
+
+export function useCreateMultiImage() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (data: MultiImageForm) => api.post<Ragdoc>('/ragdocs/multi-image', data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+  })
+}
+
+export function useRagdocText(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...KEY, 'text', id],
+    queryFn: () => api.get<DocumentText>(`/ragdocs/${id}/text`),
+    enabled: enabled && !!id,
+  })
+}
+
+export function useSaveRagdocText() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, text, reingest }: { id: string; text: string; reingest: boolean }) =>
+      api.put<Ragdoc>(`/ragdocs/${id}/text`, { text, reingest }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   })
 }
 

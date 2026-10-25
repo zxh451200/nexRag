@@ -456,7 +456,10 @@ func fetchDB(ctx context.Context, cfg map[string]string, platformDB *gorm.DB) ([
 	driver := strings.ToLower(cfgGet(cfg, "driver"))
 	// 先校验 driver 是否受支持：不受支持时直接列出受支持集合（避免误报 dsn / query 错误）。
 	if !isSupportedDBDriver(driver) {
-		return nil, nil, fmt.Errorf("db: 该类型暂不支持（driver 仅支持 %s，当前 %q）", dbSupportedDrivers, cfgGet(cfg, "driver"))
+		return nil, nil, fmt.Errorf(
+			"db: 不支持的驱动 %q（仅支持 %s）。DSN 示例：mysql/mariadb 为 \"user:password@tcp(host:3306)/dbname?timeout=5s\"，postgres 为 \"host=localhost port=5432 user=postgres password=****** dbname=mydb sslmode=disable\"",
+			cfgGet(cfg, "driver"), dbSupportedDrivers,
+		)
 	}
 	dsn := cfgGet(cfg, "dsn")
 	if driver != dbPlatformDriver && dsn == "" {

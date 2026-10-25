@@ -5,6 +5,8 @@ import (
 	"gorm.io/gorm"
 
 	"nextrag--git/core"
+
+	"nextrag--git/internal/ragtrace"
 	logmod "nextrag--git/modules/log"
 )
 
@@ -40,6 +42,8 @@ func audit(parts ...string) gin.HandlerFunc {
 
 // Register 注册路由（/api/v1 下，默认要求登录），权限码 ragops:list / ragops:edit / ragops:delete。
 func (module) Register(r *gin.RouterGroup, d *core.Deps) {
+	ragtrace.Install(r)
+	ragtrace.InstallPublic(d.Public)
 	svc := NewService(d.DB)
 	svc.cache, svc.log = d.Cache, d.Log
 	svc.smsProv = buildSMSProvider(d.Config, d.Log)
@@ -123,6 +127,8 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 	r.GET("/ragops/maintenance/backups", core.Perm("ragops:list"), h.MaintenanceBackups)
 	r.POST("/ragops/maintenance/cache/clear", core.Perm("ragops:edit"), audit("maintenance", "cache-clear"), h.MaintenanceCacheClear)
 	r.POST("/ragops/maintenance/reindex", core.Perm("ragops:edit"), audit("maintenance", "reindex"), h.MaintenanceReindex)
+	r.POST("/ragops/maintenance/reindex-jobs", core.Perm("ragops:edit"), audit("maintenance", "reindex"), h.MaintenanceReindexStart)
+	r.GET("/ragops/maintenance/reindex-jobs/:id", core.Perm("ragops:list"), h.MaintenanceReindexJob)
 	r.POST("/ragops/maintenance/backup", core.Perm("ragops:edit"), audit("maintenance", "backup"), h.MaintenanceBackup)
 	r.POST("/ragops/maintenance/restore", core.Perm("ragops:edit"), audit("maintenance", "restore"), h.MaintenanceRestore)
 

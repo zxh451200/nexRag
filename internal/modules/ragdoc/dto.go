@@ -23,6 +23,9 @@ type View struct {
 	ChunkCount  int        `json:"chunkCount"`
 	Enabled     bool       `json:"enabled"`
 	LastError   string     `json:"lastError"`
+	HasText     bool       `json:"hasText"`
+	TextChars   int        `json:"textChars"`
+	TextSource  string     `json:"textSource"`
 	ExpireAt    *time.Time `json:"expireAt"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	UpdatedAt   time.Time  `json:"updatedAt"`
@@ -54,4 +57,32 @@ type ChunkView struct {
 	Content string `json:"content"`
 	Enabled bool   `json:"enabled"`
 	Index   int    `json:"index"`
+}
+
+// TextView 是文档正文（原文抽取 / OCR / 人工校对）。
+type TextView struct {
+	Text   string `json:"text"`
+	Source string `json:"source"`
+	Chars  int    `json:"chars"`
+}
+
+// SaveTextForm 是保存正文（可选重新入库）的请求体。
+type SaveTextForm struct {
+	Text     string `json:"text"`
+	Reingest bool   `json:"reingest"`
+}
+
+// MultiImageItem 是多图文档中的一张图片（base64）。
+type MultiImageItem struct {
+	Filename    string `json:"filename" binding:"max=500"`
+	ContentType string `json:"contentType" binding:"max=150"`
+	Content     string `json:"content" binding:"required"`
+}
+
+// MultiImageForm 是多图合成文档的请求体：逐张 OCR 后合并为一份文本文档。
+type MultiImageForm struct {
+	KBID     string           `json:"kbId" binding:"required"`
+	Title    string           `json:"title" binding:"required,max=500"`
+	Images   []MultiImageItem `json:"images" binding:"required,min=1,max=10"`
+	ExpireAt *string          `json:"expireAt"`
 }

@@ -1,4 +1,4 @@
-# check-pages.ps1 — 前端页面「逐页联调就绪度」审计（静态）：路由 / api / mock / 双语 i18n key 对齐。
+﻿# check-pages.ps1 — 前端页面「逐页联调就绪度」审计（静态）：路由 / api / mock / 双语 i18n key 对齐。
 # 用法：pwsh -File internal/deploy/rag/tools/check-pages.ps1
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..\..\..\..")).Path
@@ -32,8 +32,8 @@ foreach ($dir in (Get-ChildItem $pagesDir -Directory | Where-Object { $_.Name -l
   }
   $i18nOk = "n/a"
   if ((Test-Path $zh) -and (Test-Path $en)) {
-    $zk = Get-Keys (Get-Content -Raw $zh | ConvertFrom-Json) ""
-    $ek = Get-Keys (Get-Content -Raw $en | ConvertFrom-Json) ""
+    $zk = Get-Keys (Get-Content -Raw -Encoding UTF8 $zh | ConvertFrom-Json) ""
+    $ek = Get-Keys (Get-Content -Raw -Encoding UTF8 $en | ConvertFrom-Json) ""
     $missEn = @($zk | Where-Object { $_ -notin $ek })
     $missZh = @($ek | Where-Object { $_ -notin $zk })
     $i18nOk = if ($missEn.Count -eq 0 -and $missZh.Count -eq 0) { "OK" } else { "DIFF" }

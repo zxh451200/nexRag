@@ -5,6 +5,8 @@ import (
 	"gorm.io/gorm"
 
 	"nextrag--git/core"
+
+	"nextrag--git/internal/ragtrace"
 	logmod "nextrag--git/modules/log"
 )
 
@@ -37,6 +39,8 @@ func audit(module, typ string) gin.HandlerFunc {
 // Register 注册路由（/api/v1 下）：渠道 / 绑定 / 消息管理要登录；
 // 各 provider 回调注册到 d.Public（匿名）。权限码 ragchannel:list/edit/delete。
 func (module) Register(r *gin.RouterGroup, d *core.Deps) {
+	ragtrace.Install(r)
+	ragtrace.InstallPublic(d.Public)
 	h := NewHandler(NewService(d.DB, d.Cache))
 
 	r.GET("/ragchannels", core.Perm("ragchannel:list"), h.List)

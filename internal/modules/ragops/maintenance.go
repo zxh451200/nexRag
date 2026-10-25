@@ -7,15 +7,16 @@ package ragops
 //     在响应 skipped 里列出。表清单来自 migrations/business/mysql 里实际存在的 biz_rag_* 表。
 //   - 备份优先落对象存储（key 前缀 maintenance/backup/）；对象存储未配置（kind=off）时降级为本地目录
 //     （默认 data/backups，可用 NEXRAG_BACKUP_DIR 覆盖），与 ragstore 本地实现的目录约定一致。
-//   - 对象存储的 Store 接口没有「列举」能力：本地实现（kind=local）通过列目录列举；S3 无法枚举，
-//     GET backups 会返回空列表（接口不报错）。
+//   - 对象存储的 Store 接口已支持 List（local 列目录；s3 走 ListObjectsV2，需 s3:ListBucket），
+//     GET backups 在权限缺失时降级为空列表（接口不报错）。
+//   - 重建索引：同步接口一次最多 20 篇；更大批量走异步任务接口（reindex-jobs，状态落缓存）。
 //   - 备份落盘可加密：设 NEXRAG_BACKUP_ENCRYPT=1 用 ragcrypto.Encrypt 加密整份载荷（默认为
 //     AES-256-GCM，NEXRAG_CRYPTO_ALGO=sm4 时为 SM4-GCM），文件名 <ts>.json.enc；恢复按内容自动判别
 //     （以 { 开头视为明文 JSON，否则先解密），故明文/加密、AES/SM4 可混存并互相恢复。
 //   - 清缓存只删「代码里真实存在的键」：渠道 access_token（nex:ragch:token:<provider>:<channelID>）
 //     与自愈计数（nex:t<租户>:ragops:selfheal:attempt|alerted:<docId>）。core/cache 只有
 //     Get/Set/Incr/Del/Exists/Close，没有前缀扫描，故按库内渠道 / 文档枚举出具体键再删。
-//   - 重建索引「同步 + 限量」：一次最多 20 篇；只对有对象存储 blob 的文档可重摄（内容字节未持久化时跳过）。
+//   - 重建索引「同步 + 限量」：同步接口一次最多 20 篇；更大批量请走异步任务（reindex-jobs）。
 
 import (
 	"context"
@@ -27,6 +28,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -40,6 +42,7 @@ import (
 	"nextrag--git/internal/modules/ragmodel"
 	"nextrag--git/internal/ragcrypto"
 	"nextrag--git/internal/ragengine"
+	"nextrag--git/internal/raglock"
 	"nextrag--git/internal/ragstore"
 	"nextrag--git/pkg/idgen"
 )
@@ -51,6 +54,12 @@ const (
 	maintenanceStatusBackupMax  = 10
 	maintenanceReindexMaxDocs   = 20
 	maintenanceDefaultBackupDir = "data/backups"
+
+	// 异步重建索引：单任务最多 500 篇，按 20 篇一批处理；状态落缓存 2 小时。
+	maintenanceReindexJobMaxDocs = 500
+	maintenanceReindexJobBatch   = 20
+	maintenanceReindexJobTTL     = 2 * time.Hour
+	maintenanceReindexJobTimeout = 30 * time.Minute
 
 	maintenanceBackupSuffix    = ".json"
 	maintenanceBackupEncSuffix = ".json.enc"
@@ -172,6 +181,25 @@ type ReindexResult struct {
 	Items   []ReindexItem `json:"items"`
 }
 
+// ReindexJobView 是异步重建索引任务的状态（轮询接口返回）。
+type ReindexJobView struct {
+	ID         string `json:"id"`
+	KBID       string `json:"kbId"`
+	Status     string `json:"status"` // running | done | failed
+	Total      int    `json:"total"`
+	Done       int    `json:"done"`
+	OK         int    `json:"ok"`
+	Failed     int    `json:"failed"`
+	Skipped    int    `json:"skipped"`
+	Current    string `json:"current,omitempty"`
+	Error      string `json:"error,omitempty"`
+	StartedAt  string `json:"startedAt"`
+	FinishedAt string `json:"finishedAt,omitempty"`
+}
+
+// reindexJobMemory 是 cache 未注入时的兜底存储（单实例 / 测试场景）。
+var reindexJobMemory sync.Map
+
 // BackupResult 是备份结果。
 type BackupResult struct {
 	Key       string         `json:"key"`
@@ -241,6 +269,22 @@ func (h *Handler) MaintenanceReindex(c *gin.Context) {
 	respond(c, v, err)
 }
 
+// MaintenanceReindexStart POST /ragops/maintenance/reindex-jobs（异步，大批量）
+func (h *Handler) MaintenanceReindexStart(c *gin.Context) {
+	var f ReindexForm
+	if !response.BindJSON(c, &f) {
+		return
+	}
+	v, err := h.svc.StartReindexJob(c.Request.Context(), f)
+	respond(c, v, err)
+}
+
+// MaintenanceReindexJob GET /ragops/maintenance/reindex-jobs/:id
+func (h *Handler) MaintenanceReindexJob(c *gin.Context) {
+	v, err := h.svc.ReindexJobStatus(c.Request.Context(), c.Param("id"))
+	respond(c, v, err)
+}
+
 // MaintenanceBackup POST /ragops/maintenance/backup
 func (h *Handler) MaintenanceBackup(c *gin.Context) {
 	v, err := h.svc.Backup(c.Request.Context())
@@ -288,7 +332,7 @@ func (s *Service) MaintenanceStatus(ctx context.Context) (*MaintenanceStatus, er
 	if err != nil {
 		return nil, err
 	}
-	backups, _ := s.listBackups()
+	backups, _ := s.listBackups(ctx)
 	if len(backups) > maintenanceStatusBackupMax {
 		backups = backups[:maintenanceStatusBackupMax]
 	}
@@ -523,17 +567,237 @@ func (s *Service) Reindex(ctx context.Context, f ReindexForm) (*ReindexResult, e
 	return res, nil
 }
 
-func (s *Service) reindexOne(ctx context.Context, d *ragdoc.Document, st ragstore.Store, kbSvc *ragkb.Service, modelSvc *ragmodel.Service) (string, string) {
-	key := strings.TrimSpace(d.StorageKey)
-	if key == "" {
-		return "skipped", "content not persisted (object store off); cannot re-ingest"
+// StartReindexJob 启动异步重建索引任务（大批量 >20 篇），立即返回任务状态，后台按批处理。
+// 同一知识库同一时间只允许一个任务（缓存锁）；任务状态落缓存 2 小时（cache 未注入时用进程内兜底）。
+func (s *Service) StartReindexJob(ctx context.Context, f ReindexForm) (*ReindexJobView, error) {
+	kbID, err := idgen.Parse(strings.TrimSpace(f.KBID))
+	if err != nil || kbID == 0 {
+		return nil, badReq("invalid kbId")
 	}
-	if st == nil {
-		return "skipped", "object store unavailable"
+	tid, ok := tenant.From(ctx)
+	if !ok {
+		return nil, badReq("no tenant in context")
 	}
-	data, err := st.Get(ctx, key)
+	var kb struct {
+		ID int64 `gorm:"column:id"`
+	}
+	if err := s.db.WithContext(ctx).Raw("SELECT id FROM biz_rag_kb WHERE id = ? AND tenant_id = ?", int64(kbID), int64(tid)).Scan(&kb).Error; err != nil {
+		return nil, err
+	}
+	if kb.ID == 0 {
+		return nil, response.NotFound("error.not_found")
+	}
+	ids, err := s.reindexDocIDs(ctx, tid, kbID, f.DocumentIDs, maintenanceReindexJobMaxDocs)
 	if err != nil {
-		return "failed", "read blob: " + err.Error()
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return nil, badReq("no documents to reindex")
+	}
+	lockKey := s.jobLockKey(ctx, kbID)
+	release, acquired, lerr := raglock.Acquire(ctx, s.cache, lockKey, maintenanceReindexJobTTL)
+	if lerr != nil {
+		return nil, lerr
+	}
+	if !acquired {
+		return nil, response.Conflict("error.bad_request").WithMsg("a reindex job is already running for this knowledge base")
+	}
+	jobID, jerr := idgen.Next()
+	if jerr != nil {
+		release()
+		return nil, jerr
+	}
+	job := &ReindexJobView{
+		ID: jobID.String(), KBID: kbID.String(), Status: "running",
+		Total: len(ids), StartedAt: time.Now().UTC().Format(time.RFC3339),
+	}
+	if err := s.putReindexJob(ctx, job); err != nil {
+		release()
+		return nil, err
+	}
+	jobCtx := tenant.With(context.WithoutCancel(ctx), tid)
+	go s.runReindexJob(jobCtx, job.ID, ids, release)
+	return job, nil
+}
+
+// ReindexJobStatus 读取异步任务状态（租户隔离由 cache.Key 的租户前缀保证）。
+// 进程重启/崩溃会让任务停在 running；超过任务超时时间后按失败回收并释放知识库锁。
+func (s *Service) ReindexJobStatus(ctx context.Context, id string) (*ReindexJobView, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, badReq("invalid job id")
+	}
+	job, err := s.getReindexJob(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if job.Status == "running" {
+		if started, perr := time.Parse(time.RFC3339, job.StartedAt); perr == nil && time.Since(started) > maintenanceReindexJobTimeout {
+			job.Status = "failed"
+			job.Error = "job interrupted or timed out"
+			job.FinishedAt = time.Now().UTC().Format(time.RFC3339)
+			_ = s.putReindexJob(ctx, job)
+			if s.cache != nil {
+				if kbID, kerr := idgen.Parse(job.KBID); kerr == nil && kbID != 0 {
+					_ = s.cache.Del(ctx, s.jobLockKey(ctx, kbID))
+				}
+			}
+		}
+	}
+	return job, nil
+}
+
+func (s *Service) jobLockKey(ctx context.Context, kbID idgen.ID) string {
+	return cache.Key(ctx, "ragops", "reindex-job", "lock", kbID.String())
+}
+
+// reindexDocIDs 收集任务范围内的文档 ID（最多 limit 篇；超出直接拒绝并提示缩窄范围）。
+func (s *Service) reindexDocIDs(ctx context.Context, tid idgen.ID, kbID idgen.ID, docIDs []string, limit int) ([]int64, error) {
+	q := "SELECT id FROM biz_rag_document WHERE tenant_id = ? AND kb_id = ?"
+	args := []any{int64(tid), int64(kbID)}
+	if len(docIDs) > 0 {
+		ids := parseIDs(docIDs)
+		if len(ids) == 0 {
+			return nil, badReq("invalid documentIds")
+		}
+		q += " AND id IN ?"
+		args = append(args, ids64(ids))
+	}
+	q += " ORDER BY id ASC LIMIT ?"
+	args = append(args, limit+1)
+	var rows []struct {
+		ID int64 `gorm:"column:id"`
+	}
+	if err := s.db.WithContext(ctx).Raw(q, args...).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	if len(rows) > limit {
+		return nil, badReq(fmt.Sprintf("too many documents (> %d); narrow the selection", limit))
+	}
+	out := make([]int64, len(rows))
+	for i := range rows {
+		out[i] = rows[i].ID
+	}
+	return out, nil
+}
+
+func (s *Service) runReindexJob(ctx context.Context, jobID string, ids []int64, release func()) {
+	defer release()
+	job, err := s.getReindexJob(ctx, jobID)
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, maintenanceReindexJobTimeout)
+	defer cancel()
+	tid, _ := tenant.From(ctx)
+	st, _ := maintStore()
+	kbSvc := ragkb.NewService(s.db)
+	modelSvc := ragmodel.NewService(s.db)
+	for start := 0; start < len(ids); start += maintenanceReindexJobBatch {
+		end := start + maintenanceReindexJobBatch
+		if end > len(ids) {
+			end = len(ids)
+		}
+		batch := ids[start:end]
+		var docs []ragdoc.Document
+		if err := s.db.WithContext(ctx).Where("tenant_id = ? AND id IN ?", int64(tid), batch).Find(&docs).Error; err != nil {
+			job.Status = "failed"
+			job.Error = "load documents: " + err.Error()
+			job.FinishedAt = time.Now().UTC().Format(time.RFC3339)
+			_ = s.putReindexJob(ctx, job)
+			return
+		}
+		// 文档在列出后被删除：按跳过计数，保证 Done 能收敛到 Total。
+		if missing := len(batch) - len(docs); missing > 0 {
+			job.Done += missing
+			job.Skipped += missing
+		}
+		for i := range docs {
+			status, msg := s.reindexOne(ctx, &docs[i], st, kbSvc, modelSvc)
+			switch status {
+			case "ok":
+				job.OK++
+			case "skipped":
+				job.Skipped++
+			default:
+				job.Failed++
+				if job.Error == "" {
+					job.Error = msg
+				}
+			}
+			job.Done++
+			job.Current = docs[i].ID.String()
+			_ = s.putReindexJob(ctx, job)
+		}
+	}
+	job.Status = "done"
+	job.Current = ""
+	job.FinishedAt = time.Now().UTC().Format(time.RFC3339)
+	_ = s.putReindexJob(ctx, job)
+}
+
+func (s *Service) jobKey(ctx context.Context, id string) string {
+	return cache.Key(ctx, "ragops", "reindex-job", "state", id)
+}
+
+func (s *Service) putReindexJob(ctx context.Context, job *ReindexJobView) error {
+	raw, err := json.Marshal(job)
+	if err != nil {
+		return err
+	}
+	if s.cache == nil {
+		reindexJobMemory.Store(job.ID, string(raw))
+		return nil
+	}
+	return s.cache.Set(ctx, s.jobKey(ctx, job.ID), string(raw), maintenanceReindexJobTTL)
+}
+
+func (s *Service) getReindexJob(ctx context.Context, id string) (*ReindexJobView, error) {
+	var raw string
+	if s.cache == nil {
+		v, ok := reindexJobMemory.Load(id)
+		if !ok {
+			return nil, response.NotFound("error.not_found")
+		}
+		raw = v.(string)
+	} else {
+		v, err := s.cache.Get(ctx, s.jobKey(ctx, id))
+		if errors.Is(err, cache.ErrNotFound) {
+			return nil, response.NotFound("error.not_found")
+		}
+		if err != nil {
+			return nil, err
+		}
+		raw = v
+	}
+	var job ReindexJobView
+	if err := json.Unmarshal([]byte(raw), &job); err != nil {
+		return nil, err
+	}
+	return &job, nil
+}
+
+func (s *Service) reindexOne(ctx context.Context, d *ragdoc.Document, st ragstore.Store, kbSvc *ragkb.Service, modelSvc *ragmodel.Service) (string, string) {
+	// 优先用留存正文（文本类 / OCR / 人工校对）：这样即使对象存储关闭或原始 blob 不在，
+	// 也能真正重建索引；二进制文档（PDF/Word）仍回退原始 blob。
+	payload := []byte(nil)
+	payloadType := d.ContentType
+	if strings.TrimSpace(d.ContentText) != "" {
+		payload = []byte(d.ContentText)
+		payloadType = "text/plain"
+	} else {
+		key := strings.TrimSpace(d.StorageKey)
+		if key == "" {
+			return "skipped", "content not persisted (object store off); cannot re-ingest"
+		}
+		if st == nil {
+			return "skipped", "object store unavailable"
+		}
+		data, err := st.Get(ctx, key)
+		if err != nil {
+			return "failed", "read blob: " + err.Error()
+		}
+		payload = data
 	}
 	datasetID, err := kbSvc.EngineDatasetID(ctx, d.KBID)
 	if err != nil {
@@ -551,7 +815,7 @@ func (s *Service) reindexOne(ctx context.Context, d *ragdoc.Document, st ragstor
 	}
 	res, err := eng.Ingest(ctx, ragengine.IngestRequest{
 		DatasetID: datasetID, DocID: d.ID.String(), Name: d.Title,
-		Filename: d.Filename, ContentType: d.ContentType, Data: data,
+		Filename: d.Filename, ContentType: payloadType, Data: payload,
 	})
 	if err != nil {
 		d.Status = ragengine.StatusFailed
@@ -686,14 +950,16 @@ func normalizeSQLValue(v any) any {
 
 // ListBackups 返回备份列表（最多 50 条）。
 func (s *Service) ListBackups(ctx context.Context) (*BackupList, error) {
-	items, err := s.listBackups()
+	items, err := s.listBackups(ctx)
 	if err != nil {
 		return nil, err
 	}
 	return &BackupList{Items: items, Total: len(items)}, nil
 }
 
-func (s *Service) listBackups() ([]BackupInfo, error) {
+// listBackups 返回备份列表；s3 走 ListObjectsV2（需要桶的 s3:ListBucket 权限），
+// 列举失败时降级为空列表而不是报错（与既有运维面板「接口不报错」口径一致）。
+func (s *Service) listBackups(ctx context.Context) ([]BackupInfo, error) {
 	_, cfg := maintStore()
 	var out []BackupInfo
 	var err error
@@ -701,7 +967,23 @@ func (s *Service) listBackups() ([]BackupInfo, error) {
 	case "local":
 		out, err = listLocalBackups(filepath.Join(cfg.LocalDir, "maintenance", "backup"), maintenanceBackupPrefix)
 	case "s3":
-		out = []BackupInfo{} // Store 接口无列举能力：S3 无法枚举（备注见交付文档）
+		out = []BackupInfo{}
+		if st, _ := maintStore(); st != nil {
+			if objs, lerr := st.List(ctx, maintenanceBackupPrefix); lerr == nil {
+				for _, o := range objs {
+					name := strings.TrimPrefix(o.Key, maintenanceBackupPrefix)
+					if name == "" || strings.Contains(name, "/") || !isBackupName(name) {
+						continue
+					}
+					out = append(out, BackupInfo{
+						Key:        o.Key,
+						Name:       name,
+						Size:       o.Size,
+						ModifiedAt: o.ModifiedAt.UTC().Format(time.RFC3339),
+					})
+				}
+			}
+		}
 	default:
 		out, err = listLocalBackups(backupDir(), "")
 	}

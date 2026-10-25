@@ -22,7 +22,8 @@
       "autoTagSuccess": "已新增 {{num}} 个标签：{{tags}}",
       "autoTagNone": "未发现新的标签",
       "autoTagFailed": "自动打标签失败",
-      "autoTagBatchSuccess": "已为 {{docs}} 个文档新增 {{num}} 个标签"
+      "autoTagBatchSuccess": "已为 {{docs}} 个文档新增 {{num}} 个标签",
+      "text": "正文 / OCR 校对"
     },
     "status": {
       "pending": "待解析",
@@ -33,6 +34,38 @@
     "chunks": {
       "title": "分块列表",
       "empty": "暂无分块"
+    },
+    "text": {
+      "title": "文档正文 / OCR 校对",
+      "hint": "可查看并编辑原文抽取或 OCR 结果；保存后可选择用当前文本重新入库（会替换旧分块）。",
+      "source": {
+        "file": "原文抽取",
+        "ocr": "OCR 识别",
+        "manual": "人工校对",
+        "none": "暂无文本"
+      },
+      "chars": "{{count}} 字符",
+      "reingest": "保存后重新入库",
+      "reingestHint": "删除引擎侧旧分块，用当前文本按 text/plain 重新解析；耗时取决于引擎。",
+      "ocrEmpty": "OCR 未产出文本：可直接录入正确文本后勾选重新入库。",
+      "placeholder": "输入或粘贴文档正文…",
+      "saved": "已保存"
+    },
+    "multiImage": {
+      "action": "多图合成",
+      "title": "多图合成文档",
+      "hint": "选择多张图片，逐张 OCR 后合并为一份文本文档（最多 {{max}} 张）。",
+      "pick": "选择图片",
+      "picked": "已选 {{count}} 张",
+      "remove": "移除",
+      "titleLabel": "文档标题",
+      "titlePlaceholder": "例如：合同扫描件（第 1-3 页）",
+      "empty": "还没有选择图片",
+      "tooMany": "最多 {{count}} 张图片",
+      "imageOnly": "{{name}} 不是图片，已跳过",
+      "readFailed": "{{name}} 读取失败",
+      "needImages": "请选择知识库、填写标题并至少选择一张图片",
+      "created": "已创建多图文档"
     },
     "field": {
       "kbId": "所属知识库",
@@ -111,7 +144,10 @@
         "config": "配置 (JSON)",
         "configHint": "值为密钥，保存后按密文存储，回显统一打码为 ********；各类型的配置键见模块说明（如 s3：endpoint/region/bucket/accessKey/secretKey；dingtalk：appKey/appSecret/workspaceId）",
         "unsupportedHint": "该类型的拉取尚未实现，配置后无法同步，请改用 web / api / db 或其它已支持类型。",
-        "lastSyncAt": "最近同步"
+        "lastSyncAt": "最近同步",
+        "intervalSec": "同步间隔 (秒)",
+        "intervalSecHint": "默认 86400(一天),不填使用全局配置 NEXRAG_SELFHEAL_SYNC_INTERVAL_SEC",
+        "dbHint": "db 数据源只执行只读 SELECT。driver 支持 mysql / mariadb / postgres / platform。MySQL DSN 示例：user:password@tcp(host:3306)/dbname?timeout=5s；PostgreSQL 示例：host=localhost port=5432 user=postgres password=*** dbname=mydb sslmode=disable。"
       },
       "status": {
         "idle": "空闲",

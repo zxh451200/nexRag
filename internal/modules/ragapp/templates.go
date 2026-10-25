@@ -108,6 +108,7 @@ func (s *Service) ApplyTemplate(ctx context.Context, key string, f TemplateApply
 	kbSvc := ragkb.NewService(s.db)
 	var kbID idgen.ID
 	var kbName string
+	createdKB := false
 	if f.KbID != 0 {
 		v, err := kbSvc.Get(ctx, f.KbID)
 		if err != nil {
@@ -128,7 +129,7 @@ func (s *Service) ApplyTemplate(ctx context.Context, key string, f TemplateApply
 		if err != nil {
 			return nil, err
 		}
-		kbID, kbName = v.ID, v.Name
+		kbID, kbName, createdKB = v.ID, v.Name, true
 	}
 	appName := strings.TrimSpace(f.AppName)
 	if appName == "" {
@@ -145,12 +146,21 @@ func (s *Service) ApplyTemplate(ctx context.Context, key string, f TemplateApply
 		Enabled:      true,
 	})
 	if err != nil {
+		// 补偿：建应用失败时删掉本次新建的库，避免留下空库（复用已有库时不动）。
+		if createdKB {
+			_ = kbSvc.Delete(ctx, []idgen.ID{kbID})
+		}
 		return nil, err
 	}
 	out := &TemplateApplyView{AppID: appView.ID, KbID: kbID, AppName: appView.Name, KbName: kbName, App: appView}
 	if f.Publish {
 		pv, err := s.Publish(ctx, appView.ID, ChannelWeb, nil, base)
 		if err != nil {
+			// 补偿：发布失败时回滚本次新建的应用与知识库（复用库不动）。
+			_ = s.Delete(ctx, []idgen.ID{appView.ID})
+			if createdKB {
+				_ = kbSvc.Delete(ctx, []idgen.ID{kbID})
+			}
 			return nil, err
 		}
 		out.Publish = pv

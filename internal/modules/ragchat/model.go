@@ -64,6 +64,7 @@ type Message struct {
 	Feedback        string   `gorm:"column:feedback"`
 	FeedbackComment string   `gorm:"column:feedback_comment"`
 	GuardHit        string   `gorm:"column:guard_hit"`
+	Trace           string   `gorm:"column:trace"` // 回答级链路 JSON（查询理解/检索/生成阶段）
 }
 
 func (Message) TableName() string { return "biz_rag_message" }

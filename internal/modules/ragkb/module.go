@@ -5,6 +5,8 @@ import (
 	"gorm.io/gorm"
 
 	"nextrag--git/core"
+
+	"nextrag--git/internal/ragtrace"
 	logmod "nextrag--git/modules/log"
 )
 
@@ -36,6 +38,8 @@ func audit(name, typ string) gin.HandlerFunc {
 
 // Register 注册路由（/api/v1 下，默认要求登录）。
 func (module) Register(r *gin.RouterGroup, d *core.Deps) {
+	ragtrace.Install(r)
+	ragtrace.InstallPublic(d.Public)
 	h := NewHandler(NewService(d.DB))
 	r.GET("/ragkbs", core.Perm("ragkb:list"), h.List)
 	r.GET("/ragkbs/:id", core.Perm("ragkb:list"), h.Get)

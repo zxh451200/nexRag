@@ -112,6 +112,38 @@ func (h *Handler) Chunks(c *gin.Context) {
 	}
 }
 
+// GetText GET /ragdocs/:id/text（OCR / 原文 / 人工校对后的正文）
+func (h *Handler) GetText(c *gin.Context) {
+	if id, ok := paramID(c); ok {
+		v, err := h.svc.GetText(c.Request.Context(), id)
+		respond(c, v, err)
+	}
+}
+
+// SaveText PUT /ragdocs/:id/text（保存正文，可选重新入库）
+func (h *Handler) SaveText(c *gin.Context) {
+	id, ok := paramID(c)
+	if !ok {
+		return
+	}
+	var f SaveTextForm
+	if !response.BindJSON(c, &f) {
+		return
+	}
+	v, err := h.svc.SaveText(c.Request.Context(), id, f.Text, f.Reingest)
+	respond(c, v, err)
+}
+
+// CreateMultiImage POST /ragdocs/multi-image（多图 OCR 合成一份文本文档）
+func (h *Handler) CreateMultiImage(c *gin.Context) {
+	var f MultiImageForm
+	if !response.BindJSON(c, &f) {
+		return
+	}
+	v, err := h.svc.SaveMultiImage(c.Request.Context(), f)
+	respond(c, v, err)
+}
+
 // Delete DELETE /ragdocs/:id
 func (h *Handler) Delete(c *gin.Context) {
 	if id, ok := paramID(c); ok {

@@ -139,7 +139,7 @@ func (h *Handler) Stream(c *gin.Context) {
 
 	// 落库用不带取消的 context，保证客户端断开也能保存已产生的问答。
 	pctx := context.WithoutCancel(ctx)
-	if _, err := h.svc.appendMessage(pctx, conv.ID, RoleUser, question, "[]", guardHit, "", 0, 0, 0); err != nil {
+	if _, err := h.svc.appendMessage(pctx, conv.ID, RoleUser, question, "[]", guardHit, "", 0, 0, 0, ""); err != nil {
 		response.Fail(c, err)
 		return
 	}
@@ -209,7 +209,13 @@ loop:
 	}
 	ans := res.ans
 	citJSON, _ := json.Marshal(ans.Citations)
-	msg, err := h.svc.appendMessage(pctx, conv.ID, RoleAssistant, ans.Content, string(citJSON), "", question, topCitationScore(ans.Citations), ragusage.Estimate(ans.Content), int(time.Since(start).Milliseconds()))
+	traceJSON := ""
+	if ans.Trace != nil {
+		if b, e := json.Marshal(ans.Trace); e == nil {
+			traceJSON = string(b)
+		}
+	}
+	msg, err := h.svc.appendMessage(pctx, conv.ID, RoleAssistant, ans.Content, string(citJSON), "", question, topCitationScore(ans.Citations), ragusage.Estimate(ans.Content), int(time.Since(start).Milliseconds()), traceJSON)
 	if err != nil {
 		send("citations", ans.Citations)
 		send("error", gin.H{"message": "save failed"})
@@ -226,7 +232,7 @@ loop:
 		CompletionTokens: int64(ragusage.Estimate(ans.Content)),
 	})
 	send("citations", ans.Citations)
-	send("done", gin.H{"messageId": msg.ID.String(), "conversationId": conv.ID.String(), "mode": ans.Mode, "intent": ans.Intent, "confidence": ans.Confidence, "faithfulness": ans.Faithfulness, "rewritten": ans.Rewritten})
+	send("done", gin.H{"messageId": msg.ID.String(), "conversationId": conv.ID.String(), "mode": ans.Mode, "intent": ans.Intent, "confidence": ans.Confidence, "faithfulness": ans.Faithfulness, "rewritten": ans.Rewritten, "trace": ans.Trace})
 }
 
 // Feedback POST /ragchats/messages/:id/feedback

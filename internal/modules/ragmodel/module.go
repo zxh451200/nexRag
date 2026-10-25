@@ -5,6 +5,8 @@ import (
 	"gorm.io/gorm"
 
 	"nextrag--git/core"
+
+	"nextrag--git/internal/ragtrace"
 )
 
 // 与 internal/modules/modules.go 里的空导入配合：init 注册，main.go 不用再改。
@@ -24,6 +26,8 @@ func (module) SeedOnStartup(db *gorm.DB) error { return seedMenus(db) }
 
 // Register 注册路由（/api/v1 下，默认要求登录），权限码 ragmodel:list / ragmodel:edit / ragmodel:delete。
 func (module) Register(r *gin.RouterGroup, d *core.Deps) {
+	ragtrace.Install(r)
+	ragtrace.InstallPublic(d.Public)
 	h := NewHandler(NewService(d.DB))
 	r.GET("/ragmodels", core.Perm("ragmodel:list"), h.List)
 	r.GET("/ragmodels/:id", core.Perm("ragmodel:list"), h.Get)

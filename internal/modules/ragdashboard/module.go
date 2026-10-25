@@ -22,9 +22,11 @@ import (
 	"gorm.io/gorm"
 
 	"nextrag--git/core"
+
 	"nextrag--git/core/auth"
 	"nextrag--git/core/response"
 	"nextrag--git/core/tenant"
+	"nextrag--git/internal/ragtrace"
 	"nextrag--git/pkg/apistat"
 	"nextrag--git/pkg/idgen"
 )
@@ -45,6 +47,8 @@ func (module) Name() string { return "ragdashboard" }
 
 // 工作台只要求登录（与内置 dashboard 一致，页面本身不挂权限点），各区块的数据在下面按需降级。
 func (module) Register(r *gin.RouterGroup, d *core.Deps) {
+	ragtrace.Install(r)
+	ragtrace.InstallPublic(d.Public)
 	apistat.Install(r, d.Public)
 	loc := time.UTC
 	if l, err := time.LoadLocation(d.Config.App.Timezone); err == nil && d.Config.App.Timezone != "" {

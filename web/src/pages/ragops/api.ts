@@ -599,6 +599,21 @@ export interface ReindexResult {
   items: ReindexItem[]
 }
 
+export interface ReindexJob {
+  id: string
+  kbId: string
+  status: 'running' | 'done' | 'failed'
+  total: number
+  done: number
+  ok: number
+  failed: number
+  skipped: number
+  current?: string
+  error?: string
+  startedAt: string
+  finishedAt?: string
+}
+
 export interface BackupResult {
   key: string
   size: number
@@ -647,6 +662,26 @@ export function useReindex() {
   return useMutation({
     mutationFn: (data: ReindexInput) => api.post<ReindexResult>('/ragops/maintenance/reindex', data),
     onSuccess: () => invalidateMaintenance(qc),
+  })
+}
+
+export function useStartReindexJob() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (data: ReindexInput) => api.post<ReindexJob>('/ragops/maintenance/reindex-jobs', data),
+    onSuccess: () => invalidateMaintenance(qc),
+  })
+}
+
+export function useReindexJob(id: string | null) {
+  return useQuery({
+    queryKey: ['ragops', 'reindex-job', id],
+    queryFn: () => api.get<ReindexJob>(`/ragops/maintenance/reindex-jobs/${id}`),
+    enabled: !!id,
+    refetchInterval: (query) => {
+      const d = query.state.data as ReindexJob | undefined
+      return d && d.status === 'running' ? 1500 : false
+    },
   })
 }
 export function useBackup() {

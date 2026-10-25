@@ -38,13 +38,15 @@ const (
 	selfHealAlertLevel  = "error"           // 自愈告警级别
 
 	// selfHealDefaultSyncInterval 是数据源「距上次同步超过该间隔就再同步」的默认间隔。
-	// 说明：biz_rag_sync_source 没有 interval 列，ragdoc 也未导出按源读取配置的解码入口，
-	// 因此这里用统一默认值，可用环境变量 NEXRAG_SELFHEAL_SYNC_INTERVAL_SEC 覆盖。
+	// 说明：biz_rag_sync_source 新增 interval_sec 列后可每源配置；仍保留此默认值供回退。
 	selfHealDefaultSyncInterval = 24 * time.Hour
 
 	// syncSourceStatusRunning 与 ragdoc 内部 sync 状态取值一致（小写 "running"）。
 	syncSourceStatusRunning = "running"
 )
+
+// DefaultSyncInterval 暴露默认同步间隔，供其他模块读取。
+func DefaultSyncInterval() time.Duration { return selfHealDefaultSyncInterval }
 
 // 重试决策原因。
 const (
@@ -242,7 +244,12 @@ func (s *Service) healSyncSources(ctx context.Context, now time.Time, res *SelfH
 		if src.Status == syncSourceStatusRunning {
 			continue // 正在同步，跳过
 		}
-		if !syncDue(src.LastSyncAt, now, interval) {
+		// 优先用每源的 intervalSec（秒），缺省走环境变量默认值
+		syncInterval := time.Duration(src.IntervalSec) * time.Second
+		if syncInterval <= 0 {
+			syncInterval = interval
+		}
+		if !syncDue(src.LastSyncAt, now, syncInterval) {
 			continue
 		}
 		if _, err := docsSvc.RunSyncSource(ctx, src.ID); err != nil {

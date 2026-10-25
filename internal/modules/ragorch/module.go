@@ -5,6 +5,8 @@ import (
 	"gorm.io/gorm"
 
 	"nextrag--git/core"
+
+	"nextrag--git/internal/ragtrace"
 	logmod "nextrag--git/modules/log"
 )
 
@@ -25,6 +27,8 @@ func (module) SeedOnStartup(db *gorm.DB) error { return seedMenus(db) }
 
 // Register 注册路由（/api/v1 下，默认要求登录），权限码 ragorch:list / ragorch:edit / ragorch:delete。
 func (module) Register(r *gin.RouterGroup, d *core.Deps) {
+	ragtrace.Install(r)
+	ragtrace.InstallPublic(d.Public)
 	h := NewHandler(NewService(d.DB))
 	r.GET("/ragorches/workflows", core.Perm("ragorch:list"), h.List)
 	r.POST("/ragorches/workflows", core.Perm("ragorch:edit"), audit("create"), h.Create)

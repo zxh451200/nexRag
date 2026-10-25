@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -185,6 +186,69 @@ func (s *s3Store) Delete(ctx context.Context, key string) error {
 		return fmt.Errorf("ragstore: s3 DELETE 失败 HTTP %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// List 用 S3 ListObjectsV2 列举对象（path-style，自动翻页，最多 10 页 / 10000 条）。
+// 需要桶权限包含 s3:ListBucket；缺失时返回 HTTP 403 错误（由调用方降级处理）。
+func (s *s3Store) List(ctx context.Context, prefix string) ([]Object, error) {
+	out := []Object{}
+	token := ""
+	for page := 0; page < 10; page++ {
+		q := url.Values{}
+		q.Set("list-type", "2")
+		q.Set("max-keys", "1000")
+		if prefix != "" {
+			q.Set("prefix", prefix)
+		}
+		if token != "" {
+			q.Set("continuation-token", token)
+		}
+		u := s.endpoint + "/" + s.bucket + "?" + q.Encode()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		if err != nil {
+			return nil, err
+		}
+		s.sign(req, hexSHA256(nil))
+		resp, err := s.do(req)
+		if err != nil {
+			return nil, err
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+			drainClose(resp)
+			return nil, fmt.Errorf("ragstore: s3 LIST 失败 HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+		}
+		var res s3ListResult
+		dec := xml.NewDecoder(io.LimitReader(resp.Body, 8<<20))
+		derr := dec.Decode(&res)
+		drainClose(resp)
+		if derr != nil {
+			return nil, fmt.Errorf("ragstore: s3 LIST 响应解析失败: %w", derr)
+		}
+		for _, c := range res.Contents {
+			t, _ := time.Parse(time.RFC3339, c.LastModified)
+			if t.IsZero() {
+				t, _ = time.Parse("2006-01-02T15:04:05.000Z", c.LastModified)
+			}
+			out = append(out, Object{Key: c.Key, Size: c.Size, ModifiedAt: t.UTC()})
+		}
+		if !res.IsTruncated || res.NextContinuationToken == "" {
+			break
+		}
+		token = res.NextContinuationToken
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out, nil
+}
+
+type s3ListResult struct {
+	Contents []struct {
+		Key          string `xml:"Key"`
+		Size         int64  `xml:"Size"`
+		LastModified string `xml:"LastModified"`
+	} `xml:"Contents"`
+	IsTruncated           bool   `xml:"IsTruncated"`
+	NextContinuationToken string `xml:"NextContinuationToken"`
 }
 
 // PresignGet 用 SigV4 query 串签名生成可下载 URL（payload hash = UNSIGNED-PAYLOAD）。

@@ -7,7 +7,9 @@ import (
 	"gorm.io/gorm"
 
 	"nextrag--git/core"
+
 	"nextrag--git/core/middleware"
+	"nextrag--git/internal/ragtrace"
 	logmod "nextrag--git/modules/log"
 )
 
@@ -40,6 +42,8 @@ func audit(name, typ string) gin.HandlerFunc {
 
 // Register 注册路由：管理接口在受保护组 r（要求登录），公开页 / 挂件 / 公开问答注册到 d.Public（匿名）。
 func (module) Register(r *gin.RouterGroup, d *core.Deps) {
+	ragtrace.Install(r)
+	ragtrace.InstallPublic(d.Public)
 	h := NewHandler(NewService(d.DB))
 
 	// 应用
@@ -77,6 +81,7 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 	pub := d.Public
 	pub.GET("/ragapps/public/widget.js", h.WidgetJS)
 	pub.GET("/ragapps/public/:token", h.PublicPage)
+	pub.GET("/ragapps/widget.js", h.WidgetJS)
 	pub.POST("/ragapps/public/:token/ask",
 		middleware.RateLimit(d.Cache, d.Log, "ragapp_public", middleware.ByIP(), 60, time.Minute), h.PublicAsk)
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, Pencil, Plus, Send, Square, ThumbsDown, ThumbsUp, Trash2, UserCog } from 'lucide-react'
+import { Activity, ChevronDown, ChevronRight, Pencil, Plus, Send, Square, ThumbsDown, ThumbsUp, Trash2, UserCog } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -30,10 +30,12 @@ import {
   useTickets,
   useUpdateTicket,
   type Citation,
+  type AnswerTrace,
   type PromptTemplate,
   type Ticket,
 } from './api'
 import { PromptDialog } from './PromptDialog'
+import { TraceDialog } from './TraceDialog'
 import ArchiveTab from './archiveTab'
 import Markdown from './Markdown'
 
@@ -55,6 +57,7 @@ interface DisplayRow {
   messageId: string | null
   feedback: string
   guardHit: string
+  trace?: AnswerTrace | null
   streaming?: boolean
 }
 
@@ -104,6 +107,7 @@ export default function RagchatPage() {
   const [handoffNote, setHandoffNote] = useState('')
   const [promptDialogOpen, setPromptDialogOpen] = useState(false)
   const [editingPrompt, setEditingPrompt] = useState<PromptTemplate | null>(null)
+  const [traceFor, setTraceFor] = useState<AnswerTrace | null>(null)
   const [ticketPage, setTicketPage] = useState(1)
   const abortRef = useRef<AbortController | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -148,10 +152,11 @@ export default function RagchatPage() {
       messageId: m.id,
       feedback: m.feedback,
       guardHit: m.guardHit,
+      trace: m.trace ?? null,
     })),
     ...(pending
       ? [
-          { key: 'pending-user', role: 'user', content: pending.question, citations: [], messageId: null, feedback: '', guardHit: '' },
+          { key: 'pending-user', role: 'user', content: pending.question, citations: [], messageId: null, feedback: '', guardHit: '', trace: null },
           {
             key: 'pending-assistant',
             role: 'assistant',
@@ -160,6 +165,7 @@ export default function RagchatPage() {
             messageId: null,
             feedback: '',
             guardHit: '',
+            trace: null,
             streaming: true,
           },
         ]
@@ -478,6 +484,17 @@ export default function RagchatPage() {
                         >
                           <ThumbsDown aria-hidden="true" />
                         </Button>
+                        {row.trace ? (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7"
+                            aria-label={t('ragchat.trace.open')}
+                            onClick={() => setTraceFor(row.trace ?? null)}
+                          >
+                            <Activity aria-hidden="true" />
+                          </Button>
+                        ) : null}
                       </div>
                     ) : null}
                   </div>
@@ -627,6 +644,8 @@ export default function RagchatPage() {
           />
         </div>
       </ResponsiveDialog>
+
+      <TraceDialog trace={traceFor} open={!!traceFor} onOpenChange={(o) => (!o ? setTraceFor(null) : undefined)} />
 
       <PromptDialog open={promptDialogOpen} onOpenChange={setPromptDialogOpen} editing={editingPrompt} />
     </PageContainer>

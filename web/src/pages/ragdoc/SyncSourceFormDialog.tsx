@@ -44,12 +44,13 @@ interface FormValues {
   name: string
   config: string
   enabled: boolean
+  intervalSec?: number
 }
 
 const empty: FormValues = { kbId: '', kind: 'confluence', name: '', config: '{}', enabled: true }
 
 function toValues(r: SyncSource): FormValues {
-  return { kbId: r.kbId, kind: r.kind, name: r.name, config: JSON.stringify(r.config ?? {}, null, 2), enabled: r.enabled }
+  return { kbId: r.kbId, kind: r.kind, name: r.name, config: JSON.stringify(r.config ?? {}, null, 2), enabled: r.enabled, intervalSec: r.intervalSec }
 }
 
 export function SyncSourceFormDialog({ open, onOpenChange, editing }: SyncSourceFormDialogProps) {
@@ -84,7 +85,7 @@ export function SyncSourceFormDialog({ open, onOpenChange, editing }: SyncSource
       toast.error(t('ragdoc.validation.configInvalid'))
       return
     }
-    const data: SyncSourceForm = { kbId: v.kbId, kind: v.kind, name: v.name.trim(), config, enabled: v.enabled }
+    const data: SyncSourceForm = { kbId: v.kbId, kind: v.kind, name: v.name.trim(), config, enabled: v.enabled, intervalSec: v.intervalSec }
     try {
       await save.mutateAsync({ id: editing?.id, data })
       toast.success(t('common.operateSuccess'))
@@ -189,6 +190,9 @@ export function SyncSourceFormDialog({ open, onOpenChange, editing }: SyncSource
                     <Textarea rows={6} spellCheck={false} className="font-mono text-xs" {...field} value={field.value as string} />
                   </FormControl>
                   <p className="text-xs text-muted-foreground">{t('ragdoc.syncSource.field.configHint')}</p>
+                  {form.watch('kind') === 'db' ? (
+                    <p className="rounded-md border bg-muted/40 p-2 text-xs text-muted-foreground">{t('ragdoc.syncSource.field.dbHint')}</p>
+                  ) : null}
                   <FormMessage />
                 </FormItem>
               )}
@@ -202,6 +206,20 @@ export function SyncSourceFormDialog({ open, onOpenChange, editing }: SyncSource
                   <FormControl>
                     <Switch checked={field.value} onCheckedChange={field.onChange} />
                   </FormControl>
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="intervalSec"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('ragdoc.syncSource.field.intervalSec') || '同步间隔 (秒)'}</FormLabel>
+                  <FormControl>
+                    <Input type="number" min={60} step={60} {...field} value={field.value ?? ''} />
+                  </FormControl>
+                  <p className="text-xs text-muted-foreground">{t('ragdoc.syncSource.field.intervalSecHint') || '默认 86400（一天），不填使用全局配置 NEXRAG_SELFHEAL_SYNC_INTERVAL_SEC'}</p>
+                  <FormMessage />
                 </FormItem>
               )}
             />

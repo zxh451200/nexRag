@@ -166,7 +166,9 @@ function TriggerFormDialog({ open, onOpenChange, editing }: { open: boolean; onO
 
 function TriggerLogsDialog({ trigger, onOpenChange }: { trigger: Trigger | null; onOpenChange: (o: boolean) => void }) {
   const { t } = useTranslation()
-  const { data, isLoading } = useTriggerLogs(trigger?.id ?? null)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+  const { data, isLoading } = useTriggerLogs(trigger?.id ?? null, page, pageSize)
   const cols: Column<TriggerLog>[] = [
     { key: "status", title: t("ragorch.trigger.field.status"), render: (r) => (<Badge variant={r.status === "success" ? "success" : "secondary"}>{r.status}</Badge>) },
     { key: "source", title: t("ragorch.trigger.field.source"), mobile: "hidden" },
@@ -175,7 +177,22 @@ function TriggerLogsDialog({ trigger, onOpenChange }: { trigger: Trigger | null;
   ]
   return (
     <ResponsiveDialog open={!!trigger} onOpenChange={onOpenChange} title={t("ragorch.trigger.logs")}>
-      <DataTable columns={cols} data={data?.list ?? []} rowKey="id" loading={isLoading} pagination={false} emptyText={t("ragorch.trigger.logsEmpty")} />
+      <DataTable
+        columns={cols}
+        data={data?.list ?? []}
+        rowKey="id"
+        loading={isLoading}
+        pagination={{
+          page,
+          pageSize,
+          total: data?.total ?? 0,
+          onChange: (p, s) => {
+            setPage(p)
+            setPageSize(s)
+          },
+        }}
+        emptyText={t("ragorch.trigger.logsEmpty")}
+      />
     </ResponsiveDialog>
   )
 }
@@ -183,6 +200,8 @@ function TriggerLogsDialog({ trigger, onOpenChange }: { trigger: Trigger | null;
 /** 工作流触发器管理：列表 / 新建编辑 / 手动触发 / 触发记录 / 删除。 */
 export function TriggersDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const { t } = useTranslation()
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
   const confirm = useConfirm()
   const { data, isLoading } = useTriggers(open)
   const remove = useDeleteTrigger()

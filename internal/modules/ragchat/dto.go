@@ -52,6 +52,7 @@ type MessageView struct {
 	Feedback        string          `json:"feedback"`
 	FeedbackComment string          `json:"feedbackComment"`
 	GuardHit        string          `json:"guardHit"`
+	Trace           json.RawMessage `json:"trace,omitempty"`
 	CreatedAt       time.Time       `json:"createdAt"`
 }
 

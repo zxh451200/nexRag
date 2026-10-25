@@ -277,8 +277,8 @@ func TestFetchDBGuards(t *testing.T) {
 	_, _, err := fetchSyncItems(context.Background(), "db", map[string]string{
 		"driver": "sqlite", "dsn": "file:test.db", "query": "SELECT 1", "contentColumn": "c",
 	}, nil)
-	if err == nil || !strings.Contains(err.Error(), "暂不支持") {
-		t.Fatalf("unsupported driver must error clearly, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "不支持的驱动") || !strings.Contains(err.Error(), "sqlite") || !strings.Contains(err.Error(), "postgres") {
+		t.Fatalf("unsupported driver must error clearly (driver + supported list), got %v", err)
 	}
 	if _, _, err := fetchSyncItems(context.Background(), "db", map[string]string{"driver": "mysql"}, nil); err == nil {
 		t.Fatal("missing dsn must error")

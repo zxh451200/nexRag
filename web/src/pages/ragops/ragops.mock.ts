@@ -182,6 +182,15 @@ defineMock([
     if (ids.length > 20) mockError(400, 'too many documents')
     return reindexResult(ids)
   } },
+  { method: 'POST', url: '/ragops/maintenance/reindex-jobs', handler: ({ body }) => {
+    const b = (body ?? {}) as { kbId?: string }
+    if (!b.kbId || !knownKbIds.includes(b.kbId)) mockError(404, 'Not found')
+    return { id: 'job-' + Date.now(), kbId: b.kbId, status: 'running', total: 25, done: 0, ok: 0, failed: 0, skipped: 0, startedAt: new Date().toISOString() }
+  } },
+  { method: 'GET', url: '/ragops/maintenance/reindex-jobs/:id', handler: ({ params }) => ({
+    id: params.id, kbId: knownKbIds[0], status: 'done', total: 25, done: 25, ok: 23, failed: 1, skipped: 1,
+    startedAt: new Date().toISOString(), finishedAt: new Date().toISOString(),
+  }) },
   { method: 'POST', url: '/ragops/maintenance/backup', handler: () => {
     const now = new Date().toISOString()
     const name = String(Date.now()) + '.json'

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Download, FileText, Pencil, Play, Plus, RefreshCw, Sparkles, Trash2, Upload } from 'lucide-react'
+import { AlignLeft, Download, FileText, Images, Pencil, Play, Plus, RefreshCw, Sparkles, Trash2, Upload } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Can } from '@/framework/auth/Can'
@@ -46,6 +46,8 @@ import { QaPairFormDialog } from './QaPairFormDialog'
 import { AnnotationFormDialog } from './AnnotationFormDialog'
 import { SyncSourceFormDialog } from './SyncSourceFormDialog'
 import { UploadDialog } from './UploadDialog'
+import { DocumentTextDialog } from './DocumentTextDialog'
+import { MultiImageDialog } from './MultiImageDialog'
 
 const statusVariant: Record<string, 'default' | 'secondary' | 'destructive' | 'success' | 'warning' | 'outline'> = {
   done: 'success',
@@ -95,6 +97,8 @@ function DocumentsTab() {
   const [editing, setEditing] = useState<Ragdoc | null>(null)
   const [chunksFor, setChunksFor] = useState<Ragdoc | null>(null)
   const chunks = useRagdocChunks(chunksFor?.id ?? '', !!chunksFor)
+  const [textFor, setTextFor] = useState<Ragdoc | null>(null)
+  const [multiOpen, setMultiOpen] = useState(false)
   const [uploadOpen, setUploadOpen] = useState(false)
 
   const openForm = (row: Ragdoc | null) => {
@@ -228,6 +232,12 @@ function DocumentsTab() {
         </FilterBar>
         <div className="flex flex-wrap items-center gap-2">
           <Can perm="ragdoc:edit">
+            <Button variant="outline" className="min-h-11 md:min-h-9" onClick={() => setMultiOpen(true)}>
+              <Images aria-hidden="true" />
+              {t('ragdoc.multiImage.action')}
+            </Button>
+          </Can>
+          <Can perm="ragdoc:edit">
             <Button variant="outline" className="min-h-11 md:min-h-9" onClick={() => setUploadOpen(true)}>
               <Upload aria-hidden="true" />
               {t('ragdoc.upload.action')}
@@ -281,6 +291,9 @@ function DocumentsTab() {
               <Button variant="ghost" size="icon" aria-label={t('ragdoc.action.chunks')} onClick={() => setChunksFor(r)}>
                 <FileText aria-hidden="true" />
               </Button>
+              <Button variant="ghost" size="icon" aria-label={t('ragdoc.action.text')} onClick={() => setTextFor(r)}>
+                <AlignLeft aria-hidden="true" />
+              </Button>
               <Button variant="ghost" size="icon" aria-label={t('ragdoc.action.download')} onClick={() => onDownload(r.id)}>
                 <Download aria-hidden="true" />
               </Button>
@@ -308,6 +321,10 @@ function DocumentsTab() {
       <RagdocFormDialog open={formOpen} onOpenChange={setFormOpen} editing={editing} />
 
       <UploadDialog open={uploadOpen} onOpenChange={setUploadOpen} onUploaded={() => void refetch()} />
+
+      <DocumentTextDialog doc={textFor} open={!!textFor} onOpenChange={(o) => (!o ? setTextFor(null) : undefined)} />
+
+      <MultiImageDialog open={multiOpen} onOpenChange={setMultiOpen} onCreated={() => void refetch()} />
 
       <ResponsiveDialog open={!!chunksFor} onOpenChange={(o) => (!o ? setChunksFor(null) : undefined)} title={t('ragdoc.chunks.title')}>
         {chunks.isLoading ? (

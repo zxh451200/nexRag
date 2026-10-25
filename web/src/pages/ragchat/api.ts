@@ -39,7 +39,36 @@ export interface ChatMessage {
   feedback: string
   feedbackComment: string
   guardHit: string
+  trace?: AnswerTrace | null
   createdAt: string
+}
+
+export interface TraceStage {
+  name: string
+  elapsedMs: number
+  detail?: string
+}
+
+export interface RetrievalTrace {
+  documentId: string
+  chunkId: string
+  score: number
+  preview: string
+}
+
+export interface AnswerTrace {
+  question: string
+  intent?: string
+  rewritten?: string
+  queries?: string[]
+  agentic?: boolean
+  model?: string
+  mode?: string
+  confidence?: number
+  faithfulness?: number
+  totalMs: number
+  stages: TraceStage[]
+  retrieval?: RetrievalTrace[]
 }
 
 export interface ConversationDetail {
@@ -202,7 +231,7 @@ export function useDeletePrompt() {
 export type StreamEvent =
   | { type: 'delta'; text: string }
   | { type: 'citations'; citations: Citation[] }
-  | { type: 'done'; messageId: string; conversationId: string }
+  | { type: 'done'; messageId: string; conversationId: string; trace?: AnswerTrace | null }
   | { type: 'error'; message: string }
 
 export interface StreamOptions {

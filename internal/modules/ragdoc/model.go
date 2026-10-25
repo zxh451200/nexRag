@@ -26,6 +26,9 @@ type Document struct {
 	ChunkCount  int        `gorm:"column:chunk_count"`
 	Enabled     bool       `gorm:"column:enabled"`
 	LastError   string     `gorm:"column:last_error"`
+	ContentText string     `gorm:"column:content_text"` // 抽取 / OCR / 人工校对后的正文（可为空）
+	TextChars   int        `gorm:"column:text_chars"`   // 正文字符数（列表展示，不加载正文）
+	TextSource  string     `gorm:"column:text_source"`  // file | ocr | manual | ""
 	ExpireAt    *time.Time `gorm:"column:expire_at"`
 }
 

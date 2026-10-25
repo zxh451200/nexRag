@@ -20,7 +20,9 @@ import {
   useCryptoSelfTest,
   useMaintenanceStatus,
   useReindex,
+  useReindexJob,
   useRestore,
+  useStartReindexJob,
   type BackupResult,
   type CryptoCheck,
   type CryptoSelfTestResult,
@@ -167,18 +169,31 @@ function ReindexDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
   const { t } = useTranslation()
   const confirm = useConfirm()
   const reindex = useReindex()
+  const startJob = useStartReindexJob()
   const kbs = useKbList({ page: 1, pageSize: 200 })
   const [kbId, setKbId] = useState('')
   const [docIds, setDocIds] = useState('')
   const [result, setResult] = useState<ReindexResult | null>(null)
+  const [asyncRun, setAsyncRun] = useState(true)
+  const [jobId, setJobId] = useState<string | null>(null)
+  const job = useReindexJob(jobId)
 
   useEffect(() => {
     if (open) {
       setDocIds('')
       setResult(null)
+      setAsyncRun(true)
+      setJobId(null)
       setKbId(kbs.data?.list?.[0]?.id ?? '')
     }
   }, [open, kbs.data])
+
+  const jobData = job.data
+  useEffect(() => {
+    if (!jobData) return
+    if (jobData.status === 'done') toast.success(t('ragops.maintenance.jobDone', { ok: jobData.ok, failed: jobData.failed, skipped: jobData.skipped }))
+    if (jobData.status === 'failed') toast.error(jobData.error || t('ragops.maintenance.jobFailed'))
+  }, [jobData, t])
 
   const ok = async () => {
     if (!kbId) {
@@ -187,8 +202,16 @@ function ReindexDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
     }
     if (!(await confirm({ description: t('ragops.maintenance.reindexConfirm') }))) return
     const ids = docIds.split(',').map((x) => x.trim()).filter(Boolean)
+    const payload = ids.length > 0 ? { kbId, documentIds: ids } : { kbId }
     try {
-      const res = await reindex.mutateAsync(ids.length > 0 ? { kbId, documentIds: ids } : { kbId })
+      if (asyncRun) {
+        const started = await startJob.mutateAsync(payload)
+        setJobId(started.id)
+        setResult(null)
+        toast.success(t('ragops.maintenance.jobStarted'))
+        return
+      }
+      const res = await reindex.mutateAsync(payload)
       setResult(res)
       toast.success(t('common.operateSuccess'))
     } catch {
@@ -197,13 +220,14 @@ function ReindexDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
   }
 
   const failItems = (result?.items ?? []).filter((x) => x.status !== 'ok')
+  const jobPct = jobData && jobData.total > 0 ? Math.min(100, Math.round((jobData.done / jobData.total) * 100)) : 0
 
   return (
     <ResponsiveDialog open={open} onOpenChange={onOpenChange} title={t('ragops.maintenance.reindexTitle')} size="lg"
       footer={
         <>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{t('common.close')}</Button>
-          <Button type="button" onClick={() => void ok()} disabled={reindex.isPending}>{t('ragops.maintenance.reindex')}</Button>
+          <Button type="button" onClick={() => void ok()} disabled={reindex.isPending || startJob.isPending}>{t('ragops.maintenance.reindex')}</Button>
         </>
       }>
       <div className="space-y-3">
@@ -223,6 +247,33 @@ function ReindexDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
           <Input value={docIds} onChange={(e) => setDocIds(e.target.value)} placeholder="1895...,1895..." />
         </label>
         <p className="text-xs text-muted-foreground">{t('ragops.maintenance.docIdsHint')}</p>
+        <label className="flex items-start gap-2 rounded-lg border p-3">
+          <Checkbox checked={asyncRun} onCheckedChange={(v) => setAsyncRun(v === true)} aria-label={t('ragops.maintenance.async')} />
+          <span className="space-y-1">
+            <span className="block text-sm font-medium">{t('ragops.maintenance.async')}</span>
+            <span className="block text-xs text-muted-foreground">{t('ragops.maintenance.asyncHint')}</span>
+          </span>
+        </label>
+        {jobData ? (
+          <div className="space-y-2 rounded-lg border p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span className="font-medium">{t('ragops.maintenance.jobTitle')}</span>
+              <span className="tabular-nums text-muted-foreground">
+                {jobData.done} / {jobData.total} ({jobPct}%)
+              </span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={jobData.total} aria-valuenow={jobData.done}>
+              <div className="h-full bg-primary transition-all" style={{ width: jobPct + '%' }} />
+            </div>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              <span>{t('ragops.maintenance.ok') + ': ' + jobData.ok}</span>
+              <span>{t('ragops.maintenance.failed') + ': ' + jobData.failed}</span>
+              <span>{t('ragops.maintenance.skipped') + ': ' + jobData.skipped}</span>
+              <span>{t('ragops.maintenance.jobStatus') + ': ' + jobData.status}</span>
+            </div>
+            {jobData.error ? <div className="break-all text-xs text-destructive">{jobData.error}</div> : null}
+          </div>
+        ) : null}
         {result ? (
           <div className="space-y-2 rounded-lg border p-3">
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -529,6 +580,9 @@ export default function MaintenanceTab() {
             </Button>
           </Can>
         </div>
+        <p className="mb-3 text-xs text-muted-foreground">
+          {t('ragops.maintenance.s3ListNote') || '对象存储（S3）不支持列举操作，备份数量可能不完整'}
+        </p>
         {lastBackup ? (
           <div className="mb-3 rounded-lg border p-3 text-sm">
             <div className="text-xs text-muted-foreground">{t('ragops.maintenance.backupKey')}</div>

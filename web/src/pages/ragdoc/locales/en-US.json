@@ -22,7 +22,8 @@
       "autoTagSuccess": "Added {{num}} tag(s): {{tags}}",
       "autoTagNone": "No new tag found",
       "autoTagFailed": "Auto tagging failed",
-      "autoTagBatchSuccess": "Added {{num}} tag(s) for {{docs}} document(s)"
+      "autoTagBatchSuccess": "Added {{num}} tag(s) for {{docs}} document(s)",
+      "text": "Text / OCR proofread"
     },
     "status": {
       "pending": "Pending",
@@ -33,6 +34,38 @@
     "chunks": {
       "title": "Chunks",
       "empty": "No chunk yet"
+    },
+    "text": {
+      "title": "Document text / OCR proofread",
+      "hint": "Inspect and edit the extracted or OCR text. Optionally re-ingest with the current text, which replaces existing chunks.",
+      "source": {
+        "file": "Extracted",
+        "ocr": "OCR",
+        "manual": "Proofread",
+        "none": "No text"
+      },
+      "chars": "{{count}} chars",
+      "reingest": "Re-ingest after saving",
+      "reingestHint": "Deletes the old engine chunks and re-parses the current text as text/plain; duration depends on the engine.",
+      "ocrEmpty": "OCR produced no text. Enter the correct text and check re-ingest.",
+      "placeholder": "Type or paste the document text…",
+      "saved": "Saved"
+    },
+    "multiImage": {
+      "action": "Multi-image",
+      "title": "Create multi-image document",
+      "hint": "Pick several images; each is OCRed and merged into one text document (up to {{max}}).",
+      "pick": "Pick images",
+      "picked": "{{count}} selected",
+      "remove": "Remove",
+      "titleLabel": "Document title",
+      "titlePlaceholder": "e.g. Contract scans (pages 1-3)",
+      "empty": "No image selected yet",
+      "tooMany": "At most {{count}} images",
+      "imageOnly": "{{name}} is not an image and was skipped",
+      "readFailed": "Failed to read {{name}}",
+      "needImages": "Pick a knowledge base, enter a title and select at least one image",
+      "created": "Multi-image document created"
     },
     "field": {
       "kbId": "Knowledge base",
@@ -111,7 +144,10 @@
         "config": "Config (JSON)",
         "configHint": "Values are secrets, stored encrypted and masked as ******** on read. See module notes for per-kind keys (e.g. s3: endpoint/region/bucket/accessKey/secretKey; dingtalk: appKey/appSecret/workspaceId).",
         "unsupportedHint": "Fetching for this kind is not implemented yet, so it cannot sync. Use web / api / db or another supported kind.",
-        "lastSyncAt": "Last sync"
+        "lastSyncAt": "Last sync",
+        "intervalSec": "Sync interval (seconds)",
+        "intervalSecHint": "Default 86400 (one day); leave blank to use NEXRAG_SELFHEAL_SYNC_INTERVAL_SEC.",
+        "dbHint": "db sources run read-only SELECT only. Drivers: mysql / mariadb / postgres / platform. MySQL DSN example: user:password@tcp(host:3306)/dbname?timeout=5s; PostgreSQL example: host=localhost port=5432 user=postgres password=*** dbname=mydb sslmode=disable."
       },
       "status": {
         "idle": "Idle",

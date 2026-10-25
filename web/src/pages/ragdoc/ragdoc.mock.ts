@@ -2,6 +2,7 @@ import { defineMock, genId, mockError } from '@/framework/request/mock'
 import type {
   Annotation,
   AnnotationForm,
+  MultiImageForm,
   QAPair,
   QAPairForm,
   Ragdoc,
@@ -17,9 +18,16 @@ const T = '2025-03-01T10:00:00.000Z'
 const FUTURE = '2027-01-01T00:00:00.000Z'
 
 let items: Ragdoc[] = [
-  { id: '1880000000000001001', kbId: '1880000000000000001', title: '员工手册 2025', filename: 'handbook.pdf', contentType: 'application/pdf', size: 240000, contentHash: 'abc', version: 1, engineDocId: 'doc-1', status: 'done', progress: 1, chunkCount: 42, enabled: true, lastError: '', expireAt: FUTURE, createdAt: T, updatedAt: T },
-  { id: '1880000000000001002', kbId: '1880000000000000001', title: '考勤制度', filename: 'attendance.docx', contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', size: 88000, contentHash: 'def', version: 1, engineDocId: 'doc-2', status: 'running', progress: 0.4, chunkCount: 0, enabled: true, lastError: '', expireAt: null, createdAt: T, updatedAt: T },
+  { id: '1880000000000001001', kbId: '1880000000000000001', title: '员工手册 2025', filename: 'handbook.pdf', contentType: 'application/pdf', size: 240000, contentHash: 'abc', version: 1, engineDocId: 'doc-1', status: 'done', progress: 1, chunkCount: 42, enabled: true, lastError: '', hasText: true, textChars: 46, textSource: 'file', expireAt: FUTURE, createdAt: T, updatedAt: T },
+  { id: '1880000000000001002', kbId: '1880000000000000001', title: '考勤制度', filename: 'attendance.docx', contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', size: 88000, contentHash: 'def', version: 1, engineDocId: 'doc-2', status: 'running', progress: 0.4, chunkCount: 0, enabled: true, lastError: '', hasText: false, textChars: 0, textSource: '', expireAt: null, createdAt: T, updatedAt: T },
 ]
+
+const texts: Record<string, { text: string; source: string }> = {
+  '1880000000000001001': {
+    text: '员工手册 2025\n\n一、考勤：工作日 9:00-18:00。\n二、年假：入职满一年 5 天，逐年递增。\n三、报销：提交发票后 3 个工作日到账。',
+    source: 'file',
+  },
+}
 
 let tags: RagdocTag[] = [
   { id: '1880000000000009001', documentId: '1880000000000001001', tag: '手册', createdAt: T },
@@ -37,7 +45,7 @@ let annotations: Annotation[] = [
 ]
 
 let syncSources: SyncSource[] = [
-  { id: '1880000000000004001', kbId: '1880000000000000001', kind: 'confluence', name: 'Confluence 空间 A', config: { baseUrl: 'https://wiki.example.com', apiToken: '********' }, enabled: true, status: 'idle', lastSyncAt: null, createdAt: T, updatedAt: T },
+  { id: '1880000000000004001', kbId: '1880000000000000001', kind: 'confluence', name: 'Confluence 空间 A', config: { baseUrl: 'https://wiki.example.com', apiToken: '********' }, enabled: true, status: 'idle', lastSyncAt: null, intervalSec: 86400, createdAt: T, updatedAt: T },
 ]
 
 const find = (id: string) => items.find((x) => x.id === id) ?? mockError(404, 'Not found')
@@ -143,12 +151,62 @@ defineMock([
         : [],
   },
   {
+    method: 'GET',
+    url: '/ragdocs/:id/text',
+    handler: ({ params }) => {
+      find(params.id)
+      const t = texts[params.id] ?? { text: '', source: '' }
+      return { text: t.text, source: t.source, chars: t.text.length }
+    },
+  },
+  {
+    method: 'PUT',
+    url: '/ragdocs/:id/text',
+    handler: ({ params, body }) => {
+      const cur = find(params.id)
+      const f = body as { text?: string; reingest?: boolean }
+      const text = f.text ?? ''
+      texts[params.id] = { text, source: text.trim() ? 'manual' : '' }
+      const next: Ragdoc = {
+        ...cur,
+        hasText: text.trim().length > 0,
+        textChars: text.length,
+        textSource: text.trim() ? 'manual' : '',
+        status: f.reingest ? 'done' : cur.status,
+        progress: f.reingest ? 1 : cur.progress,
+        chunkCount: f.reingest ? Math.max(1, Math.ceil(text.length / 200)) : cur.chunkCount,
+        updatedAt: new Date().toISOString(),
+      }
+      items = items.map((x) => (x.id === cur.id ? next : x))
+      return next
+    },
+  },
+  {
+    method: 'POST',
+    url: '/ragdocs/multi-image',
+    handler: ({ body }) => {
+      const f = body as MultiImageForm
+      const now = new Date().toISOString()
+      const text = (f.images ?? []).map((img, i) => `[图片 ${i + 1}: ${img.filename}] 识别到的文字示例`).join('\n\n')
+      const row: Ragdoc = {
+        id: genId(), kbId: f.kbId, title: f.title, filename: 'multi-image.txt', contentType: 'text/plain',
+        size: (f.images ?? []).reduce((n, img) => n + Math.floor((img.content?.length ?? 0) * 0.75), 0),
+        contentHash: 'multi', version: 1, engineDocId: `doc-${Date.now()}`, status: 'done', progress: 1,
+        chunkCount: Math.max(1, Math.ceil(text.length / 200)), enabled: true, lastError: '',
+        hasText: true, textChars: text.length, textSource: 'ocr', expireAt: f.expireAt ?? null, createdAt: now, updatedAt: now,
+      }
+      items = [row, ...items]
+      texts[row.id] = { text, source: 'ocr' }
+      return row
+    },
+  },
+  {
     method: 'POST',
     url: '/ragdocs',
     handler: ({ body }) => {
       const now = new Date().toISOString()
       const f = body as RagdocForm
-      const row: Ragdoc = { id: genId(), kbId: f.kbId, title: f.title, filename: f.filename, contentType: f.contentType, size: Math.floor(f.content.length * 0.75), contentHash: 'new', version: 1, engineDocId: `doc-${Date.now()}`, status: 'running', progress: 0.1, chunkCount: 0, enabled: true, lastError: '', expireAt: f.expireAt ?? null, createdAt: now, updatedAt: now }
+      const row: Ragdoc = { id: genId(), kbId: f.kbId, title: f.title, filename: f.filename, contentType: f.contentType, size: Math.floor(f.content.length * 0.75), contentHash: 'new', version: 1, engineDocId: `doc-${Date.now()}`, status: 'running', progress: 0.1, chunkCount: 0, enabled: true, lastError: '', hasText: false, textChars: 0, textSource: '', expireAt: f.expireAt ?? null, createdAt: now, updatedAt: now }
       items = [...items, row]
       return row
     },
@@ -315,7 +373,7 @@ defineMock([
     handler: ({ body }) => {
       const now = new Date().toISOString()
       const f = body as SyncSourceForm
-      const row: SyncSource = { id: genId(), kbId: f.kbId, kind: f.kind, name: f.name, config: f.config, enabled: f.enabled, status: 'idle', lastSyncAt: null, createdAt: now, updatedAt: now }
+      const row: SyncSource = { id: genId(), kbId: f.kbId, kind: f.kind, name: f.name, config: f.config, enabled: f.enabled ?? true, status: 'idle', lastSyncAt: null, intervalSec: f.intervalSec ?? 86400, createdAt: now, updatedAt: now }
       syncSources = [row, ...syncSources]
       return row
     },
@@ -325,7 +383,8 @@ defineMock([
     url: '/ragdocs/sync-sources/:id',
     handler: ({ params, body }) => {
       const cur = findSyncSource(params.id)
-      const next: SyncSource = { ...cur, ...(body as SyncSourceForm), id: cur.id, updatedAt: new Date().toISOString() }
+      const f = body as SyncSourceForm
+      const next: SyncSource = { ...cur, ...f, id: cur.id, updatedAt: new Date().toISOString(), enabled: f.enabled ?? cur.enabled, intervalSec: f.intervalSec ?? cur.intervalSec }
       syncSources = syncSources.map((x) => (x.id === cur.id ? next : x))
       return next
     },
@@ -373,7 +432,7 @@ defineMock([
       if (done) {
         const now = new Date().toISOString()
         documentId = genId()
-        const row: Ragdoc = { id: documentId, kbId: up.kbId, title: up.title || up.filename, filename: up.filename, contentType: up.contentType, size: up.length, contentHash: 'upload', version: 1, engineDocId: `doc-${documentId}`, status: 'running', progress: 0.1, chunkCount: 0, enabled: true, lastError: '', expireAt: null, createdAt: now, updatedAt: now }
+        const row: Ragdoc = { id: documentId, kbId: up.kbId, title: up.title || up.filename, filename: up.filename, contentType: up.contentType, size: up.length, contentHash: 'upload', version: 1, engineDocId: `doc-${documentId}`, status: 'running', progress: 0.1, chunkCount: 0, enabled: true, lastError: '', hasText: false, textChars: 0, textSource: '', expireAt: null, createdAt: now, updatedAt: now }
         items = [row, ...items]
         delete uploads[params.uploadId]
       }

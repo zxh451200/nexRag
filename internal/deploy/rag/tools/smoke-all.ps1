@@ -145,13 +145,13 @@ try {
   & pwsh -File (Join-Path $PSScriptRoot "contract-maintenance.ps1") -BaseUrl $Base
   $script:results += [pscustomobject]@{ Name = "contract-maintenance"; Exit = $LASTEXITCODE }
   Write-Host "`n=== 4r. contract-crypto.ps1（国密：SM2/SM3/SM4 状态与自检 + config 落库走 SM4-GCM + 打码）===" -ForegroundColor Cyan
-  & pwsh -File (Join-Path $PSScriptRoot "contract-crypto.ps1") -ServerExe $ServerExe
+  & pwsh -File (Join-Path $PSScriptRoot "contract-crypto.ps1") -ServerExe $ServerExe -ServerPort 18083
   $script:results += [pscustomobject]@{ Name = "contract-crypto"; Exit = $LASTEXITCODE }
   Write-Host "`n=== 4s. contract-backup-enc.ps1（备份落盘加密：SM4-GCM 密文核验 / 明文兼容恢复 / 篡改拒绝）===" -ForegroundColor Cyan
   & pwsh -File (Join-Path $PSScriptRoot "contract-backup-enc.ps1") -ServerExe $ServerExe
   $script:results += [pscustomobject]@{ Name = "contract-backup-enc"; Exit = $LASTEXITCODE }
   Write-Host "`n=== 4t. contract-redis.ps1（真实 Redis/Valkey：限流计数落 Redis + 不可达即失败）===" -ForegroundColor Cyan
-  & pwsh -File (Join-Path $PSScriptRoot "contract-redis.ps1") -ServerExe $ServerExe
+  & pwsh -File (Join-Path $PSScriptRoot "contract-redis.ps1") -ServerExe $ServerExe -Port 18084
   $script:results += [pscustomobject]@{ Name = "contract-redis"; Exit = $LASTEXITCODE }
   Write-Host "`n=== 4u. contract-ocr.ps1（图片文档 OCR 入库：kind=ocr/回退 llm -> 多模态 chat）===" -ForegroundColor Cyan
   & pwsh -File (Join-Path $PSScriptRoot "contract-ocr.ps1") -BaseUrl $Base -MockUrl $Mock
@@ -162,6 +162,45 @@ try {
   Write-Host "`n=== 4w. contract-template.ps1（场景模板 + 三步向导后端：列表 / 一键建库建应用 / 复用库 / 未知 key 拒绝）===" -ForegroundColor Cyan
   & pwsh -File (Join-Path $PSScriptRoot "contract-template.ps1") -BaseUrl $Base
   $script:results += [pscustomobject]@{ Name = "contract-template"; Exit = $LASTEXITCODE }
+  Write-Host "`n=== 4x. contract-trace.ps1（请求 ID 中间件：业务路由透传 / 自动生成 / 非法替换 + public 路由）===" -ForegroundColor Cyan
+  & pwsh -File (Join-Path $PSScriptRoot "contract-trace.ps1") -BaseUrl $Base
+  $script:results += [pscustomobject]@{ Name = "contract-trace"; Exit = $LASTEXITCODE }
+  if (Get-Command node -ErrorAction SilentlyContinue) {
+    Write-Host "`n=== 4y. contract-doctext.mjs（文档正文留存 / OCR 校对 / 重新入库 + 数据源同步间隔）===" -ForegroundColor Cyan
+    $env:NEXRAG_BASE = $Base
+    node (Join-Path $PSScriptRoot "contract-doctext.mjs")
+    $script:results += [pscustomobject]@{ Name = "contract-doctext"; Exit = $LASTEXITCODE }
+    Write-Host "`n=== 4z. contract-multi-image.mjs（多图 OCR 合成文档）===" -ForegroundColor Cyan
+    if (-not $env:NEXRAG_MOCK_URL) { $env:NEXRAG_MOCK_URL = "http://127.0.0.1:$MockPort" }
+    node (Join-Path $PSScriptRoot "contract-multi-image.mjs")
+    $script:results += [pscustomobject]@{ Name = "contract-multi-image"; Exit = $LASTEXITCODE }
+    Write-Host "`n=== 4aa. contract-reindex-async.mjs（异步重建索引：22 篇 > 同步上限 20）===" -ForegroundColor Cyan
+    $env:NEXRAG_BASE = $Base
+    node (Join-Path $PSScriptRoot "contract-reindex-async.mjs")
+    $script:results += [pscustomobject]@{ Name = "contract-reindex-async"; Exit = $LASTEXITCODE }
+    Write-Host "`n=== 4ac. contract-pdf-scan.mjs（PDF 扫描件内嵌 JPEG 页图 OCR 入库）===" -ForegroundColor Cyan
+    if (-not $env:NEXRAG_MOCK_URL) { $env:NEXRAG_MOCK_URL = "http://127.0.0.1:$MockPort" }
+    node (Join-Path $PSScriptRoot "contract-pdf-scan.mjs")
+    $script:results += [pscustomobject]@{ Name = "contract-pdf-scan"; Exit = $LASTEXITCODE }
+    Write-Host "`n=== 4ad. contract-answer-trace.mjs（回答级链路 trace：SSE done + 会话详情持久化）===" -ForegroundColor Cyan
+    $env:NEXRAG_BASE = $Base
+    node (Join-Path $PSScriptRoot "contract-answer-trace.mjs")
+    $script:results += [pscustomobject]@{ Name = "contract-answer-trace"; Exit = $LASTEXITCODE }
+    Write-Host "`n=== 4ag. contract-pdf-layout.mjs（数字版 PDF 版面还原 + 表格提取）===" -ForegroundColor Cyan
+    node (Join-Path $PSScriptRoot "contract-pdf-layout.mjs")
+    $script:results += [pscustomobject]@{ Name = "contract-pdf-layout"; Exit = $LASTEXITCODE }
+    Write-Host "`n=== 4ae. contract-js-sdk.mjs（JS SDK：chat/embeddings/rerank/流式）===" -ForegroundColor Cyan
+    $env:NEXRAG_BASE = $Base
+    node (Join-Path $PSScriptRoot "contract-js-sdk.mjs")
+    $script:results += [pscustomobject]@{ Name = "contract-js-sdk"; Exit = $LASTEXITCODE }
+    if ($env:NEXRAG_OBJSTORE_KIND -eq "s3") {
+      Write-Host "`n=== 4ab. contract-objstore-s3-backup.mjs（S3 备份落盘 + ListObjectsV2 + 恢复预检）===" -ForegroundColor Cyan
+      node (Join-Path $PSScriptRoot "contract-objstore-s3-backup.mjs")
+      $script:results += [pscustomobject]@{ Name = "contract-objstore-s3-backup"; Exit = $LASTEXITCODE }
+    }
+  } else {
+    Write-Host "  [skip] 未找到 node，跳过 contract-doctext / contract-multi-image" -ForegroundColor Yellow
+  }
   Write-Host "`n=== 5. check-pages.ps1（静态审计）===" -ForegroundColor Cyan
   & pwsh -File (Join-Path $PSScriptRoot "check-pages.ps1")
   $script:results += [pscustomobject]@{ Name = "check-pages"; Exit = $LASTEXITCODE }

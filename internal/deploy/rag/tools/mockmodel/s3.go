@@ -9,20 +9,24 @@ package main
 // 以证明控制面确实在签名 / 预签名。
 
 import (
+	"bytes"
 	"crypto/md5"
 	"encoding/hex"
+	"encoding/xml"
 	"fmt"
 	"io"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
 type s3Object struct {
-	data []byte
-	etag string
+	data    []byte
+	etag    string
+	created time.Time
 }
 
 type s3ReqRec struct {
@@ -105,7 +109,7 @@ func (s *s3State) handle(w http.ResponseWriter, r *http.Request) bool {
 		sum := md5.Sum(body)
 		etag := hex.EncodeToString(sum[:])
 		s.mu.Lock()
-		s.objects[fullKey] = &s3Object{data: body, etag: etag}
+		s.objects[fullKey] = &s3Object{data: body, etag: etag, created: time.Now().UTC()}
 		s.mu.Unlock()
 		w.Header().Set("ETag", "\""+etag+"\"")
 		w.WriteHeader(http.StatusOK)
@@ -122,8 +126,56 @@ func (s *s3State) handle(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	case http.MethodHead, http.MethodGet:
 		if isBucketOp {
+			// ListObjectsV2（path-style）：支持 prefix / max-keys / continuation-token，
+			// 供 ragstore.Store.List 与运维备份列表做真实 HTTP 端到端联调。
+			q := r.URL.Query()
+			prefix := q.Get("prefix")
+			token := q.Get("continuation-token")
+			maxKeys := 1000
+			if v := q.Get("max-keys"); v != "" {
+				if n, err := strconv.Atoi(v); err == nil && n > 0 && n < maxKeys {
+					maxKeys = n
+				}
+			}
+			type entry struct {
+				key     string
+				size    int
+				created time.Time
+			}
+			s.mu.Lock()
+			all := make([]entry, 0, len(s.objects))
+			for full, obj := range s.objects {
+				b, k := splitBucketKey(full)
+				if b != bucket || !strings.HasPrefix(k, prefix) || (token != "" && k <= token) {
+					continue
+				}
+				all = append(all, entry{key: k, size: len(obj.data), created: obj.created})
+			}
+			sort.Slice(all, func(i, j int) bool { return all[i].key < all[j].key })
+			truncated := len(all) > maxKeys
+			next := ""
+			if truncated {
+				next = all[maxKeys-1].key
+				all = all[:maxKeys]
+			}
+			s.mu.Unlock()
+			var buf bytes.Buffer
+			buf.WriteString("<ListBucketResult>")
+			for _, e := range all {
+				buf.WriteString("<Contents><Key>")
+				_ = xml.EscapeText(&buf, []byte(e.key))
+				fmt.Fprintf(&buf, "</Key><Size>%d</Size><LastModified>%s</LastModified></Contents>", e.size, e.created.Format(time.RFC3339))
+			}
+			if truncated {
+				buf.WriteString("<IsTruncated>true</IsTruncated><NextContinuationToken>")
+				_ = xml.EscapeText(&buf, []byte(next))
+				buf.WriteString("</NextContinuationToken>")
+			} else {
+				buf.WriteString("<IsTruncated>false</IsTruncated>")
+			}
+			buf.WriteString("</ListBucketResult>")
 			w.Header().Set("Content-Type", "application/xml")
-			_, _ = io.WriteString(w, "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>")
+			_, _ = io.WriteString(w, buf.String())
 			return true
 		}
 		s.mu.Lock()

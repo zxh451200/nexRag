@@ -1,5 +1,6 @@
 import { defineMock, genId, mockError, sleep } from '@/framework/request/mock'
 import type {
+  AnswerTrace,
   ChatMessage,
   Citation,
   Conversation,
@@ -370,6 +371,22 @@ export async function mockStreamChat(
   onEvent({ type: 'citations', citations })
 
   const assistantId = genId()
+  const trace: AnswerTrace = {
+    question,
+    intent: 'knowledge',
+    rewritten: question,
+    queries: [question],
+    mode: 'llm',
+    model: 'mock-chat',
+    confidence: 0.82,
+    totalMs: 600,
+    stages: [
+      { name: 'understand', elapsedMs: 5, detail: 'intent=knowledge' },
+      { name: 'retrieve', elapsedMs: 120, detail: 'datasets=1 chunks=1' },
+      { name: 'generate', elapsedMs: 475, detail: 'model=mock-chat chars=64' },
+    ],
+    retrieval: citations.map((c) => ({ documentId: c.documentId, chunkId: c.chunkId, score: c.score, preview: c.content.slice(0, 200) })),
+  }
   push(cid, {
     id: assistantId,
     conversationId: cid,
@@ -381,11 +398,12 @@ export async function mockStreamChat(
     feedback: '',
     feedbackComment: '',
     guardHit: '',
+    trace,
     createdAt: new Date().toISOString(),
   })
   conv.messageCount += 2
   conv.lastMessageAt = new Date().toISOString()
-  onEvent({ type: 'done', messageId: assistantId, conversationId: cid })
+  onEvent({ type: 'done', messageId: assistantId, conversationId: cid, trace })
 }
 // ---------- 归档 mock ----------
 

@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -150,6 +151,48 @@ type Answer struct {
 	Faithfulness float64 `json:"faithfulness,omitempty"` // 答案句子被引用内容覆盖的比例 0-1（仅 LLM 生成时非零）
 	Intent       string  `json:"intent,omitempty"`       // knowledge | smalltalk | unsupported
 	Rewritten    string  `json:"rewritten,omitempty"`    // 多轮改写后的检索问句
+
+	// Trace 是回答级链路（查询理解 / 检索命中 / 生成阶段 / 耗时），用于排障与可观测。
+	Trace *AnswerTrace `json:"trace,omitempty"`
+}
+
+// TraceStage 是链路中的一个阶段耗时。
+type TraceStage struct {
+	Name      string `json:"name"`
+	ElapsedMs int64  `json:"elapsedMs"`
+	Detail    string `json:"detail,omitempty"`
+}
+
+// RetrievalTrace 是一次检索命中的可观测信息（内容只保留预览，避免泄漏全文）。
+type RetrievalTrace struct {
+	DocumentID string  `json:"documentId"`
+	ChunkID    string  `json:"chunkId"`
+	Score      float64 `json:"score"`
+	Preview    string  `json:"preview"`
+}
+
+// AnswerTrace 是一次回答的完整链路。
+type AnswerTrace struct {
+	Question     string           `json:"question"`
+	Intent       string           `json:"intent,omitempty"`
+	Rewritten    string           `json:"rewritten,omitempty"`
+	Queries      []string         `json:"queries,omitempty"`
+	Agentic      bool             `json:"agentic,omitempty"`
+	Model        string           `json:"model,omitempty"`
+	Mode         string           `json:"mode,omitempty"`
+	Confidence   float64          `json:"confidence,omitempty"`
+	Faithfulness float64          `json:"faithfulness,omitempty"`
+	TotalMs      int64            `json:"totalMs"`
+	Stages       []TraceStage     `json:"stages"`
+	Retrieval    []RetrievalTrace `json:"retrieval,omitempty"`
+}
+
+func tracePreview(s string, limit int) string {
+	s = strings.TrimSpace(s)
+	if limit <= 0 || len([]rune(s)) <= limit {
+		return s
+	}
+	return string([]rune(s)[:limit]) + "…"
 }
 
 // DefaultSystem 是默认系统提示：强制基于资料、无依据不编造、引用用 [n] 标注。
@@ -161,17 +204,36 @@ const DefaultSystem = "你是企业知识库助手。严格依据提供的资料
 // -> 多查询混合检索（SearchQueries 逐条 Retrieve，按分块去重、按最高分融合）->
 // 置信度门槛（覆盖率过低判为「依据不足」拒答）-> LLM 生成 -> 忠实度门槛
 // （答案被引用覆盖不足则降级为抽取式回答）。
-func Stream(ctx context.Context, d Deps, req Request, onDelta func(string) error) (*Answer, error) {
+func Stream(ctx context.Context, d Deps, req Request, onDelta func(string) error) (ans *Answer, err error) {
 	question := strings.TrimSpace(req.Question)
 	if question == "" {
 		return nil, ragllm.ErrBadInput
 	}
+	traceStart := time.Now()
+	tr := &AnswerTrace{Question: question}
+	defer func() {
+		if ans == nil {
+			return
+		}
+		tr.Mode, tr.Intent, tr.Rewritten = ans.Mode, ans.Intent, ans.Rewritten
+		tr.Confidence, tr.Faithfulness = ans.Confidence, ans.Faithfulness
+		tr.TotalMs = time.Since(traceStart).Milliseconds()
+		tr.Retrieval = make([]RetrievalTrace, 0, len(ans.Citations))
+		for _, c := range ans.Citations {
+			tr.Retrieval = append(tr.Retrieval, RetrievalTrace{
+				DocumentID: c.DocumentID, ChunkID: c.ChunkID, Score: c.Score, Preview: tracePreview(c.Content, 200),
+			})
+		}
+		ans.Trace = tr
+	}()
 
 	req.GraphRAG, req.Agentic = applyEnvDefaults(req.GraphRAG, req.Agentic)
 	if len(req.Memory) > 0 {
 		req.SystemPrompt = withMemory(req.SystemPrompt, req.Memory)
 	}
 	u := Understand(question, req.History)
+	tr.Intent, tr.Rewritten, tr.Queries = u.Intent, u.Rewritten, u.SearchQueries()
+	tr.Stages = append(tr.Stages, TraceStage{Name: "understand", ElapsedMs: time.Since(traceStart).Milliseconds(), Detail: "intent=" + u.Intent})
 	switch u.Intent {
 	case IntentSmalltalk:
 		// 闲聊（问候 / 感谢 / 告别）不检索，直接给一句友好提示。
@@ -196,14 +258,25 @@ func Stream(ctx context.Context, d Deps, req Request, onDelta func(string) error
 			return nil, eerr
 		}
 		if eng != nil {
+			retrieveStart := time.Now()
 			citations, err = retrieveFused(ctx, d.DB, eng, datasets, u, req)
 			if err != nil {
 				return nil, err
 			}
+			tr.Stages = append(tr.Stages, TraceStage{
+				Name: "retrieve", ElapsedMs: time.Since(retrieveStart).Milliseconds(),
+				Detail: fmt.Sprintf("datasets=%d chunks=%d", len(datasets), len(citations)),
+			})
 			// Agentic 迭代检索：首轮置信度不足时用 LLM 改写问句再检索、融合（无 LLM 时自动跳过）。
 			if req.Agentic {
 				if cfg, cerr := models.LLMConfig(ctx); cerr == nil && cfg.Enabled() {
+					agenticStart := time.Now()
 					citations = agenticAugment(ctx, d.DB, eng, datasets, u.Rewritten, citations, req, ragllm.New(cfg))
+					tr.Agentic = true
+					tr.Stages = append(tr.Stages, TraceStage{
+						Name: "agentic", ElapsedMs: time.Since(agenticStart).Milliseconds(),
+						Detail: fmt.Sprintf("chunks=%d", len(citations)),
+					})
 				}
 			}
 		}
@@ -212,11 +285,16 @@ func Stream(ctx context.Context, d Deps, req Request, onDelta func(string) error
 	// 置信度 = 问题在 Top 分块上的覆盖率；无任何依据或覆盖率过低都按「依据不足」拒答（不编造）。
 	confidence := Confidence(u.Rewritten, citations)
 	if len(citations) == 0 || confidence < threshold(req.ConfidenceThreshold, defaultConfidenceFloor) {
+		tr.Stages = append(tr.Stages, TraceStage{
+			Name: "no_evidence", Detail: fmt.Sprintf("chunks=%d confidence=%.3f", len(citations), confidence),
+		})
 		a, err := emit(noEvidenceText, ModeNoEvidence, citations, onDelta)
 		return finalize(a, u, confidence), err
 	}
 
 	if cfg, cerr := models.LLMConfig(ctx); cerr == nil {
+		tr.Model = cfg.Model
+		genStart := time.Now()
 		// 实时流式生成（保留首字延迟优势），生成后再做忠实度校验：
 		// 忠实度不足时不撤回已输出内容，改为在结尾追加可溯源警示（仍标注为 LLM 回答）。
 		var draft strings.Builder
@@ -241,10 +319,17 @@ func Stream(ctx context.Context, d Deps, req Request, onDelta func(string) error
 					_ = onDelta("\n\n" + lowFaithfulnessNote)
 				}
 			}
+			tr.Stages = append(tr.Stages, TraceStage{
+				Name: "generate", ElapsedMs: time.Since(genStart).Milliseconds(),
+				Detail: fmt.Sprintf("model=%s mode=llm chars=%d", cfg.Model, len([]rune(a.Content))),
+			})
 			return finalize(a, u, confidence), nil
 		}
 		// 已经实时输出了一部分：不再兜底（避免重复输出），如实返回已产出内容与错误。
 		if draft.Len() > 0 {
+			tr.Stages = append(tr.Stages, TraceStage{
+				Name: "generate_partial", ElapsedMs: time.Since(genStart).Milliseconds(), Detail: lerr.Error(),
+			})
 			return finalize(&Answer{Content: draft.String(), Citations: citations, Mode: ModeLLM}, u, confidence), lerr
 		}
 		// 客户端取消 / 超时：如实返回错误，不做兜底。
@@ -252,7 +337,11 @@ func Stream(ctx context.Context, d Deps, req Request, onDelta func(string) error
 			return nil, lerr
 		}
 		// 其它失败（上游不可用 / 未配置，且尚未输出）：降级为抽取式回答，不把错误抛给调用方。
+		tr.Stages = append(tr.Stages, TraceStage{
+			Name: "generate_failed", ElapsedMs: time.Since(genStart).Milliseconds(), Detail: lerr.Error(),
+		})
 	}
+	tr.Stages = append(tr.Stages, TraceStage{Name: "extractive", Detail: fmt.Sprintf("citations=%d", len(citations))})
 	a, err := emit(extractiveText(u.Rewritten, citations), ModeExtractive, citations, onDelta)
 	return finalize(a, u, confidence), err
 }

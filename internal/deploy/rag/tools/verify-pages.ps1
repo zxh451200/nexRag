@@ -12,7 +12,13 @@ param(
   [string]$OutDir,
   [switch]$Chat,
   [switch]$Ui,
-  [switch]$SkipServerStart
+  [switch]$SkipServerStart,
+  # 浏览器：chrome（默认，用 RAGV_CHROME 路径）/ edge（Playwright channel=msedge）/ firefox（需 playwright install firefox）。
+  [ValidateSet('chrome', 'edge', 'firefox')][string]$Browser = 'chrome',
+  # 视觉基线：首次用 -UpdateBaseline 生成；之后自动逐页像素对比（超过阈值即失败）。
+  [string]$BaselineDir,
+  [switch]$UpdateBaseline,
+  [double]$VisualThreshold = 0.01
 )
 $ErrorActionPreference = "Stop"
 $toolsDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -96,6 +102,7 @@ $pwScript = Join-Path $PlaywrightDir "verify-pages.mjs"
 Copy-Item (Join-Path $toolsDir "verify-pages.mjs") $pwScript -Force
 $env:RAGV_BASE = "http://127.0.0.1:$VitePort"
 $env:RAGV_OUT = $OutDir
+$env:RAGV_BROWSER = $Browser
 $env:RAGV_CHROME = if ($env:RAGV_CHROME) { $env:RAGV_CHROME } else { "C:\Program Files\Google\Chrome\Application\chrome.exe" }
 if ($Chat) { $env:RAGV_CHAT = "1" }
 if ($Ui) { $env:RAGV_UI = "1" }
@@ -103,6 +110,22 @@ Push-Location $PlaywrightDir
 node $pwScript
 $code = $LASTEXITCODE
 Pop-Location
+
+# ③b 视觉基线对比（可选）：-UpdateBaseline 生成；有基线时自动对比。
+$baseline = if ($BaselineDir) { $BaselineDir } else { Join-Path $OutDir "baseline" }
+if ($code -eq 0) {
+  if ($UpdateBaseline) {
+    New-Item -ItemType Directory -Force -Path $baseline | Out-Null
+    Copy-Item (Join-Path $OutDir "*.png") $baseline -Force
+    Write-Host ("[verify-pages] visual baseline updated -> " + $baseline)
+  } elseif (Test-Path $baseline) {
+    & (Join-Path $toolsDir "visual-diff.ps1") -BaselineDir $baseline -CurrentDir $OutDir -Threshold $VisualThreshold
+    if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
+    Write-Host ("[verify-pages] visual diff checked against " + $baseline)
+  } else {
+    Write-Host ("[verify-pages] [note] 无视觉基线（" + $baseline + "）；首次请加 -UpdateBaseline 生成") -ForegroundColor Yellow
+  }
+}
 
 # ④ 收尾
 if ($startedVite) { foreach ($op in ((Get-NetTCPConnection -State Listen -LocalPort $VitePort -ErrorAction SilentlyContinue).OwningProcess | Select-Object -Unique)) { Stop-Process -Id $op -Force -ErrorAction SilentlyContinue } }

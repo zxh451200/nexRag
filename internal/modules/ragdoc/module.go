@@ -5,6 +5,8 @@ import (
 	"gorm.io/gorm"
 
 	"nextrag--git/core"
+
+	"nextrag--git/internal/ragtrace"
 	logmod "nextrag--git/modules/log"
 )
 
@@ -32,11 +34,16 @@ func audit(typ string) gin.HandlerFunc {
 
 // Register 注册路由（/api/v1 下，默认要求登录）。
 func (module) Register(r *gin.RouterGroup, d *core.Deps) {
+	ragtrace.Install(r)
+	ragtrace.InstallPublic(d.Public)
 	h := NewHandler(NewService(d.DB))
 	r.GET("/ragdocs", core.Perm("ragdoc:list"), h.List)
 	r.GET("/ragdocs/:id", core.Perm("ragdoc:list"), h.Get)
 	r.GET("/ragdocs/:id/chunks", core.Perm("ragdoc:list"), h.Chunks)
+	r.GET("/ragdocs/:id/text", core.Perm("ragdoc:list"), h.GetText)
+	r.PUT("/ragdocs/:id/text", core.Perm("ragdoc:edit"), audit("update"), h.SaveText)
 	r.POST("/ragdocs", core.Perm("ragdoc:edit"), h.Create)
+	r.POST("/ragdocs/multi-image", core.Perm("ragdoc:edit"), audit("create"), h.CreateMultiImage)
 	r.PUT("/ragdocs/:id", core.Perm("ragdoc:edit"), h.Update)
 	r.POST("/ragdocs/:id/refresh", core.Perm("ragdoc:edit"), h.Refresh)
 	r.DELETE("/ragdocs/:id", core.Perm("ragdoc:delete"), h.Delete)

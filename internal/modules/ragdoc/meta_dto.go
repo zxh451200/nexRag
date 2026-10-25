@@ -79,16 +79,17 @@ type AnnotationListQuery struct {
 
 // SyncSourceView 是数据源接口返回的表示；config 里的密钥一律打码。
 type SyncSourceView struct {
-	ID         idgen.ID          `json:"id"`
-	KBID       idgen.ID          `json:"kbId"`
-	Kind       string            `json:"kind"`
-	Name       string            `json:"name"`
-	Config     map[string]string `json:"config"`
-	Enabled    bool              `json:"enabled"`
-	Status     string            `json:"status"`
-	LastSyncAt *time.Time        `json:"lastSyncAt"`
-	CreatedAt  time.Time         `json:"createdAt"`
-	UpdatedAt  time.Time         `json:"updatedAt"`
+	ID          idgen.ID          `json:"id"`
+	KBID        idgen.ID          `json:"kbId"`
+	Kind        string            `json:"kind"`
+	Name        string            `json:"name"`
+	Config      map[string]string `json:"config"`
+	Enabled     bool              `json:"enabled"`
+	Status      string            `json:"status"`
+	LastSyncAt  *time.Time        `json:"lastSyncAt"`
+	IntervalSec int               `json:"intervalSec"` // 同步间隔（秒）
+	CreatedAt   time.Time         `json:"createdAt"`
+	UpdatedAt   time.Time         `json:"updatedAt"`
 }
 
 // SyncRunView 是一次同步的执行结果：在数据源信息之上带上本次计数与告警，不破坏既有字段。
@@ -104,11 +105,12 @@ type SyncRunView struct {
 
 // SyncSourceForm 是新增 / 修改数据源的请求体；config 键值写入时按密文存储。
 type SyncSourceForm struct {
-	KBID    string            `json:"kbId" binding:"required"`
-	Kind    string            `json:"kind" binding:"required,max=32"`
-	Name    string            `json:"name" binding:"required,max=128"`
-	Config  map[string]string `json:"config"`
-	Enabled *bool             `json:"enabled"`
+	KBID        string            `json:"kbId" binding:"required"`
+	Kind        string            `json:"kind" binding:"required,max=32"`
+	Name        string            `json:"name" binding:"required,max=128"`
+	Config      map[string]string `json:"config"`
+	Enabled     *bool             `json:"enabled"`
+	IntervalSec *int              `json:"intervalSec"` // 同步间隔（秒），缺省走环境变量 NEXRAG_SELFHEAL_SYNC_INTERVAL_SEC
 }
 
 // SyncSourceListQuery 是数据源列表查询条件。

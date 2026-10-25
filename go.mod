@@ -17,6 +17,10 @@ require (
 	gorm.io/gorm v1.25.12
 )
 
+require github.com/ledongthuc/pdf v0.0.0-20261020125853-5e46805f718e
+
+require golang.org/x/image v0.0.0-20190802002840-cff245a6509b
+
 require (
 	filippo.io/edwards25519 v1.1.0 // indirect
 	github.com/DATA-DOG/go-sqlmock v1.5.2

@@ -8,8 +8,10 @@ import (
 	"gorm.io/gorm"
 
 	"nextrag--git/core"
+
 	"nextrag--git/core/middleware"
 	"nextrag--git/internal/modules/ragops"
+	"nextrag--git/internal/ragtrace"
 	logmod "nextrag--git/modules/log"
 	"nextrag--git/pkg/idgen"
 )
@@ -43,6 +45,8 @@ func audit(name, typ string) gin.HandlerFunc {
 
 // Register 注册路由（/api/v1 下，默认要求登录），权限码前缀 ragchat:。
 func (module) Register(r *gin.RouterGroup, d *core.Deps) {
+	ragtrace.Install(r)
+	ragtrace.InstallPublic(d.Public)
 	svc := NewService(d.DB)
 	svc.notify = func(ctx context.Context, appID idgen.ID, question string) {
 		ragops.NotifyHandoff(ctx, d.DB, d.Config, d.Log, appID, question)

@@ -186,6 +186,11 @@ try {
     $env:NEXRAG_BASE = $Base
     node (Join-Path $PSScriptRoot "contract-answer-trace.mjs")
     $script:results += [pscustomobject]@{ Name = "contract-answer-trace"; Exit = $LASTEXITCODE }
+    if ($env:NEXRAG_SMTP_HOST) {
+      Write-Host "`n=== 4af. contract-smtp.ps1（真实 SMTP 邮件推送）===" -ForegroundColor Cyan
+      & pwsh -File (Join-Path $PSScriptRoot "contract-smtp.ps1") -BaseUrl $Base
+      $script:results += [pscustomobject]@{ Name = "contract-smtp"; Exit = $LASTEXITCODE }
+    }
     Write-Host "`n=== 4ag. contract-pdf-layout.mjs（数字版 PDF 版面还原 + 表格提取）===" -ForegroundColor Cyan
     node (Join-Path $PSScriptRoot "contract-pdf-layout.mjs")
     $script:results += [pscustomobject]@{ Name = "contract-pdf-layout"; Exit = $LASTEXITCODE }

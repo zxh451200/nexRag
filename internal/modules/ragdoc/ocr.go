@@ -158,13 +158,20 @@ func (s *Service) usesRagflowEngine(ctx context.Context) bool {
 }
 
 // ocrPDF 对 PDF 内嵌的扫描页图片逐页 OCR，按页序拼接；失败页跳过（全部失败返回空串）。
+// 配置了 NEXRAG_OCR_BOX_CMD 时优先用带坐标 OCR 还原版面，失败再回退视觉模型。
 func (s *Service) ocrPDF(ctx context.Context, data []byte) string {
-	tiles := pdfEmbeddedPageImages(data)
+	tiles := pdfEmbeddedPageImages(ctx, data)
 	if len(tiles) == 0 {
 		return ""
 	}
 	parts := make([]string, 0, len(tiles))
 	for _, tile := range tiles {
+		if ocrBoxCommand() != "" {
+			if text := s.ocrBoxLayout(ctx, tile); strings.TrimSpace(text) != "" {
+				parts = append(parts, text)
+				continue
+			}
+		}
 		text, err := s.ocrText(ctx, tile.mime, tile.data)
 		if err != nil {
 			continue

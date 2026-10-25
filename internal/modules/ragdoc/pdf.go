@@ -3,6 +3,7 @@ package ragdoc
 import (
 	"bytes"
 	"compress/zlib"
+	"context"
 	"crypto/sha256"
 	"image"
 	"image/png"
@@ -114,7 +115,7 @@ func pdfImageStreams(data []byte) []pdfImageStream {
 //   - DCTDecode：直接返回 JPEG 字节；
 //   - FlateDecode + Gray / 1-bit：解压后转 PNG；
 //   - 其它编码跳过。
-func pdfEmbeddedPageImages(data []byte) []ocrTile {
+func pdfEmbeddedPageImages(ctx context.Context, data []byte) []ocrTile {
 	out := make([]ocrTile, 0, 4)
 	seen := map[[32]byte]bool{}
 	add := func(tile ocrTile) {
@@ -148,6 +149,14 @@ func pdfEmbeddedPageImages(data []byte) []ocrTile {
 				if err := png.Encode(&buf, img); err == nil {
 					add(ocrTile{data: buf.Bytes(), mime: "image/png"})
 				}
+			}
+		case strings.Contains(lower, "/jbig2decode"):
+			if tile, ok := runExternalDecoder(ctx, "jbig2", st.dict, st.raw); ok {
+				add(tile)
+			}
+		case strings.Contains(lower, "/jpxdecode"):
+			if tile, ok := runExternalDecoder(ctx, "jpx", st.dict, st.raw); ok {
+				add(tile)
 			}
 		}
 		if len(out) >= pdfMaxImages {

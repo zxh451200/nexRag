@@ -3,12 +3,14 @@ package ragdoc
 import (
 	"bytes"
 	"compress/zlib"
+	"context"
 	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -70,7 +72,7 @@ func TestPDFEmbeddedJPEGs(t *testing.T) {
 		t.Fatalf("测试 JPEG 太小: %d", len(jpg))
 	}
 	pdf := makePDFWithJPEG(jpg, false)
-	tiles := pdfEmbeddedPageImages(pdf)
+	tiles := pdfEmbeddedPageImages(context.Background(), pdf)
 	if len(tiles) != 1 {
 		t.Fatalf("内嵌 JPEG 提取数 = %d, want 1", len(tiles))
 	}
@@ -83,23 +85,23 @@ func TestPDFEmbeddedJPEGs(t *testing.T) {
 
 	// 同一张图重复两次：按内容去重。
 	dup := append(append([]byte{}, pdf...), pdf...)
-	if got := pdfEmbeddedPageImages(dup); len(got) != 1 {
+	if got := pdfEmbeddedPageImages(context.Background(), dup); len(got) != 1 {
 		t.Fatalf("重复图片应去重, got %d", len(got))
 	}
 
 	// 非 PDF / 无图片：返回空。
-	if got := pdfEmbeddedPageImages([]byte("not a pdf")); len(got) != 0 {
+	if got := pdfEmbeddedPageImages(context.Background(), []byte("not a pdf")); len(got) != 0 {
 		t.Fatalf("非 PDF 不应提取图片, got %d", len(got))
 	}
 	plain := []byte("%PDF-1.4\n1 0 obj << /Type /XObject /Subtype /Image /Filter /FlateDecode /Length 3 >> stream\nabc\nendstream endobj\n%%EOF")
-	if got := pdfEmbeddedPageImages(plain); len(got) != 0 {
+	if got := pdfEmbeddedPageImages(context.Background(), plain); len(got) != 0 {
 		t.Fatalf("缺少 Width/Height 不应提取, got %d", len(got))
 	}
 }
 
 func TestPDFEmbeddedFlateImage(t *testing.T) {
 	pdfData := makePDFWithFlateImage(400, 400)
-	tiles := pdfEmbeddedPageImages(pdfData)
+	tiles := pdfEmbeddedPageImages(context.Background(), pdfData)
 	if len(tiles) != 1 {
 		t.Fatalf("Flate 位图提取数 = %d, want 1", len(tiles))
 	}
@@ -127,7 +129,7 @@ func TestPDFEmbeddedCCITTImage(t *testing.T) {
 	b.WriteString("\nstream\n")
 	b.Write(raw)
 	b.WriteString("\nendstream\nendobj\n%%EOF\n")
-	tiles := pdfEmbeddedPageImages(b.Bytes())
+	tiles := pdfEmbeddedPageImages(context.Background(), b.Bytes())
 	if len(tiles) != 1 {
 		t.Fatalf("CCITT 位图提取数 = %d, want 1", len(tiles))
 	}
@@ -145,6 +147,37 @@ func TestPDFUnsupportedScanEncodings(t *testing.T) {
 	got := pdfUnsupportedScanEncodings(jbig2)
 	if len(got) != 1 || got[0] != "JBIG2" {
 		t.Fatalf("unsupported = %v, want [JBIG2]", got)
+	}
+}
+
+func TestOCRLayoutFromBoxes(t *testing.T) {
+	resp := &ocrBoxResponse{
+		Width: 400, Height: 240,
+		Words: []ocrBoxWord{
+			{Text: "Name", X: 40, Y: 40, W: 40, H: 20},
+			{Text: "Age", X: 140, Y: 40, W: 30, H: 20},
+			{Text: "City", X: 220, Y: 40, W: 35, H: 20},
+			{Text: "Alice", X: 40, Y: 90, W: 40, H: 20},
+			{Text: "30", X: 140, Y: 90, W: 20, H: 20},
+			{Text: "Beijing", X: 220, Y: 90, W: 60, H: 20},
+			{Text: "Bob", X: 40, Y: 140, W: 30, H: 20},
+			{Text: "25", X: 140, Y: 140, W: 20, H: 20},
+			{Text: "Shanghai", X: 220, Y: 140, W: 70, H: 20},
+			{Text: "Carol", X: 40, Y: 190, W: 45, H: 20},
+			{Text: "40", X: 140, Y: 190, W: 20, H: 20},
+			{Text: "Shenzhen", X: 220, Y: 190, W: 70, H: 20},
+		},
+	}
+	text := ocrLayoutFromBoxes(resp)
+	for _, want := range []string{
+		"| Name | Age | City |",
+		"| Alice | 30 | Beijing |",
+		"| Bob | 25 | Shanghai |",
+		"| Carol | 40 | Shenzhen |",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("OCR 框版面缺少 %q\n---\n%s", want, text)
+		}
 	}
 }
 

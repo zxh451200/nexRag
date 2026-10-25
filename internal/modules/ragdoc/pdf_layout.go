@@ -440,7 +440,7 @@ func tableRowCompatible(prev, cur pdfLine, anchors []float64) bool {
 		return false
 	}
 	gap := prev.y - cur.y
-	if gap <= 2 || gap > 4*12 { // 行距 2..48pt（正文默认 12pt）
+	if gap <= 2 || gap > 80 { // 行距 2..80pt（覆盖正文与 OCR 框常见的较大行距）
 		return false
 	}
 	matched := 0

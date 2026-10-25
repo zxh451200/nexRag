@@ -194,6 +194,9 @@ try {
     Write-Host "`n=== 4ag. contract-pdf-layout.mjs（数字版 PDF 版面还原 + 表格提取）===" -ForegroundColor Cyan
     node (Join-Path $PSScriptRoot "contract-pdf-layout.mjs")
     $script:results += [pscustomobject]@{ Name = "contract-pdf-layout"; Exit = $LASTEXITCODE }
+    Write-Host "`n=== 4ai. contract-pdf-external.ps1（外部 JBIG2/JPX 解码 + 外部 OCR 框版面）===" -ForegroundColor Cyan
+    & pwsh -File (Join-Path $PSScriptRoot "contract-pdf-external.ps1") -ServerExe $ServerExe -ServerPort 18085 -MockUrl $Mock
+    $script:results += [pscustomobject]@{ Name = "contract-pdf-external"; Exit = $LASTEXITCODE }
     Write-Host "`n=== 4ae. contract-js-sdk.mjs（JS SDK：chat/embeddings/rerank/流式）===" -ForegroundColor Cyan
     $env:NEXRAG_BASE = $Base
     node (Join-Path $PSScriptRoot "contract-js-sdk.mjs")

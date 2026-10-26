@@ -132,6 +132,12 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 	r.POST("/ragops/maintenance/backup", core.Perm("ragops:edit"), audit("maintenance", "backup"), h.MaintenanceBackup)
 	r.POST("/ragops/maintenance/restore", core.Perm("ragops:edit"), audit("maintenance", "restore"), h.MaintenanceRestore)
 
+	// 知识图谱（native GraphRAG：实体 / 关系建图与查看）
+	r.POST("/ragops/graph/build", core.Perm("ragops:edit"), audit("graph", "build"), h.GraphBuild)
+	r.GET("/ragops/graph/stats", core.Perm("ragops:list"), h.GraphStats)
+	r.GET("/ragops/graph/entities", core.Perm("ragops:list"), h.GraphEntities)
+	r.GET("/ragops/graph/relations", core.Perm("ragops:list"), h.GraphRelations)
+
 	// 国密 / 加密自检
 	r.GET("/ragops/crypto/status", core.Perm("ragops:list"), h.CryptoStatus)
 	r.POST("/ragops/crypto/selftest", core.Perm("ragops:edit"), audit("crypto", "selftest"), h.CryptoSelfTest)

@@ -206,6 +206,7 @@ const K = {
   guard: ['ragops', 'guardPolicies'] as const,
   push: ['ragops', 'pushSubscriptions'] as const,
   maintenance: ['ragops', 'maintenance'] as const,
+  graph: ['ragops', 'graph'] as const,
 }
 
 // ---- 评测 ----
@@ -745,4 +746,68 @@ export function useCryptoStatus() {
 }
 export function useCryptoSelfTest() {
   return useMutation({ mutationFn: () => api.post<CryptoSelfTestResult>('/ragops/crypto/selftest') })
+}
+
+// ---- 知识图谱（native GraphRAG）----
+export interface GraphStats {
+  kbId: string
+  entities: number
+  relations: number
+}
+export interface GraphEntity {
+  id: string
+  kbId: string
+  name: string
+  type: string
+  mentions: number
+}
+export interface GraphRelation {
+  id: string
+  kbId: string
+  source: string
+  target: string
+  relation: string
+  weight: number
+}
+export interface GraphBuildResult {
+  kbId: string
+  chunks: number
+  entities: number
+  relations: number
+  note?: string
+}
+
+function invalidateGraph(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: K.graph })
+}
+
+export function useGraphStats(kbId: string) {
+  return useQuery({
+    queryKey: [...K.graph, 'stats', kbId],
+    queryFn: () => api.get<GraphStats>('/ragops/graph/stats', { kbId }),
+    enabled: !!kbId,
+  })
+}
+export function useGraphEntities(kbId: string, query: OpsQuery) {
+  return useQuery({
+    queryKey: [...K.graph, 'entities', kbId, query],
+    queryFn: () => api.get<Page<GraphEntity>>('/ragops/graph/entities', { kbId, ...query }),
+    enabled: !!kbId,
+    placeholderData: keepPreviousData,
+  })
+}
+export function useGraphRelations(kbId: string, query: OpsQuery) {
+  return useQuery({
+    queryKey: [...K.graph, 'relations', kbId, query],
+    queryFn: () => api.get<Page<GraphRelation>>('/ragops/graph/relations', { kbId, ...query }),
+    enabled: !!kbId,
+    placeholderData: keepPreviousData,
+  })
+}
+export function useBuildGraph() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (kbId: string) => api.post<GraphBuildResult>('/ragops/graph/build', { kbId }),
+    onSuccess: () => invalidateGraph(qc),
+  })
 }

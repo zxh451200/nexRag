@@ -4,7 +4,18 @@
     "description": "Evaluation, usage, alerts, knowledge gaps, batch QA and content guardrails",
     "searchPlaceholder": "Search name",
     "emptyUsage": "No usage data",
-    "tabs": { "eval": "Evaluation", "usage": "Usage", "alert": "Alerts", "gap": "Gaps", "batch": "Batch QA", "guard": "Guardrails", "push": "Push", "autorag": "AutoRAG", "maintenance": "Maintenance" },
+    "tabs": {
+      "eval": "Evaluation",
+      "usage": "Usage",
+      "alert": "Alerts",
+      "gap": "Gaps",
+      "batch": "Batch QA",
+      "guard": "Guardrails",
+      "push": "Push",
+      "autorag": "AutoRAG",
+      "maintenance": "Maintenance",
+      "graph": "Knowledge graph"
+    },
     "field": {
       "name": "Name",
       "description": "Description",
@@ -131,7 +142,7 @@
       "banned": "Blocked",
       "matched": "Matched",
       "injection": "Injection",
-            "masked": "Masked text"
+      "masked": "Masked text"
     },
     "push": {
       "add": "New subscription",
@@ -142,8 +153,17 @@
       "testFailed": "Not delivered",
       "targetPlaceholder": "https://example.com/hook",
       "targetHint": "Webhook expects an http(s) URL; other channels expect a recipient or group id",
-      "channel": { "webhook": "Webhook", "im": "IM", "email": "Email", "sms": "SMS" },
-      "event": { "answer": "New answer", "handoff": "Handoff", "digest": "Digest" }
+      "channel": {
+        "webhook": "Webhook",
+        "im": "IM",
+        "email": "Email",
+        "sms": "SMS"
+      },
+      "event": {
+        "answer": "New answer",
+        "handoff": "Handoff",
+        "digest": "Digest"
+      }
     },
     "autorag": {
       "description": "Without any external model, sweep topK / similarity / rerank combinations, evaluate each and recommend the best; also generate test questions from knowledge base chunks.",
@@ -233,7 +253,11 @@
       "clearHint": "Clearing the cache rebuilds it on the next request; please confirm the scope.",
       "clearDone": "Cleared {{count}} entries",
       "scopeLabel": "Scope",
-      "scope": { "all": "All", "channel-token": "Channel token", "selfheal": "Self-heal counters" },
+      "scope": {
+        "all": "All",
+        "channel-token": "Channel token",
+        "selfheal": "Self-heal counters"
+      },
       "reindex": "Reindex",
       "reindexTitle": "Reindex",
       "reindexHint": "Rebuild the vector index for a knowledge base or specific documents, e.g. to recover from retrieval issues or after switching models.",
@@ -282,6 +306,29 @@
       "batchRequired": "Provide a job name and at least one question",
       "targetRequired": "Target is required",
       "kbRequired": "Provide at least one knowledge base ID"
+    },
+    "graph": {
+      "title": "Knowledge graph (GraphRAG)",
+      "description": "Extract entities and co-occurrence relations from native engine chunks; graph-enhanced answers expand 1-hop neighbors of matched entities before retrieval.",
+      "kb": "Knowledge base",
+      "build": "Rebuild graph",
+      "buildDone": "Graph built: {{entities}} entities / {{relations}} relations",
+      "buildSummary": "Scanned {{chunks}} chunks, produced {{entities}} entities / {{relations}} relations",
+      "entityCount": "Entities",
+      "relationCount": "Relations",
+      "entities": "Entities",
+      "relations": "Relations",
+      "entity": "Entity",
+      "mentions": "Mentions",
+      "source": "Source",
+      "target": "Target",
+      "relation": "Relation",
+      "weight": "Weight",
+      "searchEntity": "Search entities",
+      "selectHint": "Select a knowledge base first, then build or inspect its graph.",
+      "emptyEntities": "No entities yet — click \"Rebuild graph\"",
+      "emptyRelations": "No relations",
+      "hint": "Graph covers native engine chunks only; graphs of external engines (RAGFlow) are managed engine-side."
     }
   }
 }

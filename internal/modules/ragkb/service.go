@@ -11,6 +11,7 @@ import (
 	"nextrag--git/internal/modules/ragmodel"
 	"nextrag--git/internal/ragdoclive"
 	"nextrag--git/internal/ragengine"
+	"nextrag--git/internal/raggraph"
 	"nextrag--git/pkg/idgen"
 )
 
@@ -208,15 +209,24 @@ func (s *Service) Delete(ctx context.Context, ids []idgen.ID) error {
 	for i, v := range ids {
 		out[i] = int64(v)
 	}
+	var rows []KB
+	if err := visible(s.db.WithContext(ctx).Where("id IN ?", out)).Find(&rows).Error; err != nil {
+		return err
+	}
 	if eng, err := s.models.Engine(ctx); err == nil {
-		var rows []KB
-		if err := visible(s.db.WithContext(ctx).Where("id IN ?", out)).Find(&rows).Error; err == nil {
-			for i := range rows {
-				if rows[i].EngineDatasetID != "" {
-					_ = eng.DeleteDataset(ctx, rows[i].EngineDatasetID)
-				}
+		for i := range rows {
+			if rows[i].EngineDatasetID != "" {
+				_ = eng.DeleteDataset(ctx, rows[i].EngineDatasetID)
 			}
 		}
+	}
+	// 一并清掉知识库的图谱实体/关系，避免删除后留下孤立数据（外部引擎图谱由引擎侧清理）。
+	kbIDs := make([]idgen.ID, len(rows))
+	for i := range rows {
+		kbIDs[i] = rows[i].ID
+	}
+	if err := raggraph.Purge(ctx, s.db, kbIDs); err != nil {
+		return err
 	}
 	return visible(s.db.WithContext(ctx).Where("id IN ?", out)).Delete(&KB{}).Error
 }

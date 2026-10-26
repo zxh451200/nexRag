@@ -180,6 +180,7 @@ func (h *Handler) Stream(c *gin.Context) {
 	go func() {
 		ans, err := ragpipeline.Stream(ctx, ragpipeline.Deps{DB: h.svc.db}, ragpipeline.Request{
 			KBIDs: kbIDs, Question: masked, History: history, SystemPrompt: system, TopK: req.TopK, Memory: mem,
+			GraphRAG: req.GraphRAG,
 		}, func(text string) error {
 			send("delta", gin.H{"text": text})
 			return nil

@@ -63,6 +63,8 @@ type StreamRequest struct {
 	KBIDs          []string `json:"kbIds"`
 	TopK           int      `json:"topK" binding:"max=50"`
 	SystemPrompt   string   `json:"systemPrompt"`
+	// GraphRAG 开启图谱增强检索（native 引擎按实体 1-hop 扩展查询；外部引擎透传给引擎）。
+	GraphRAG bool `json:"graphRag"`
 }
 
 // FeedbackForm 是消息反馈请求体；rating 取 up / down。

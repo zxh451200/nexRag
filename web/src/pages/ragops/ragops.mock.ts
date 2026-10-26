@@ -1,5 +1,5 @@
 import { defineMock, genId, mockError } from '@/framework/request/mock'
-import type { AlertEvent, AlertRule, BatchJob, EvalCase, EvalRun, EvalSet, Gap, GuardPolicy, MaintenanceBackup, ReindexResult } from './api'
+import type { AlertEvent, AlertRule, BatchJob, EvalCase, EvalRun, EvalSet, Gap, GraphEntity, GraphRelation, GuardPolicy, MaintenanceBackup, ReindexResult } from './api'
 
 const T = '2025-03-01T10:00:00.000Z'
 const day = new Date().toISOString().slice(0, 10)
@@ -35,6 +35,15 @@ let policies: GuardPolicy[] = [
 
 let backups: MaintenanceBackup[] = [
   { key: 'backup-20260301-100000.json', name: 'backup-20260301-100000.json', size: 480000, modifiedAt: T },
+]
+let graphEntities: GraphEntity[] = [
+  { id: '1899500000000000001', kbId: '1880000000000000001', name: '报销流程', type: 'term', mentions: 12 },
+  { id: '1899500000000000002', kbId: '1880000000000000001', name: '发票', type: 'term', mentions: 9 },
+  { id: '1899500000000000003', kbId: '1880000000000000001', name: '张三', type: 'term', mentions: 6 },
+]
+let graphRelations: GraphRelation[] = [
+  { id: '1899600000000000001', kbId: '1880000000000000001', source: '报销流程', target: '发票', relation: 'co_occurs', weight: 9 },
+  { id: '1899600000000000002', kbId: '1880000000000000001', source: '张三', target: '报销流程', relation: 'co_occurs', weight: 6 },
 ]
 const knownKbIds = ['1880000000000000001', '1880000000000000002']
 const reindexResult = (docIds: string[]): ReindexResult => {
@@ -220,6 +229,26 @@ defineMock([
     if (!dry) res.restored = picked.length * 20
     return res
   } },
+  // ---- 知识图谱（native GraphRAG）----
+  { method: 'GET', url: '/ragops/graph/stats', handler: ({ query }) => {
+    const kbId = String(query.kbId ?? '')
+    return { kbId, entities: graphEntities.filter((x) => x.kbId === kbId).length, relations: graphRelations.filter((x) => x.kbId === kbId).length }
+  } },
+  { method: 'GET', url: '/ragops/graph/entities', handler: ({ query }) => {
+    const kbId = String(query.kbId ?? '')
+    const kw = String(query.keyword ?? '')
+    return page(graphEntities.filter((x) => x.kbId === kbId && (!kw || x.name.includes(kw))), query)
+  } },
+  { method: 'GET', url: '/ragops/graph/relations', handler: ({ query }) => {
+    const kbId = String(query.kbId ?? '')
+    return page(graphRelations.filter((x) => x.kbId === kbId), query)
+  } },
+  { method: 'POST', url: '/ragops/graph/build', handler: ({ body }) => {
+    const kbId = String((body as any)?.kbId ?? '')
+    if (!knownKbIds.includes(kbId)) mockError(404, 'Not found')
+    return { kbId, chunks: 8, entities: graphEntities.filter((x) => x.kbId === kbId).length, relations: graphRelations.filter((x) => x.kbId === kbId).length }
+  } },
+
   { method: 'GET', url: '/ragops/crypto/status', handler: () => (cryptoGuomi
     ? { cipher: 'sm4', cipherLabel: 'SM4-GCM', digest: 'sm3', digestLabel: 'SM3', keySource: 'env', sm2Available: true, sm2PrivateKeySet: true, sm2PublicKey: '04b1a2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f', guomi: true }
     : { cipher: 'aes', cipherLabel: 'AES-256-GCM', digest: 'sha256', digestLabel: 'SHA-256', keySource: 'framework', sm2Available: false, sm2PrivateKeySet: false, sm2PublicKey: '', guomi: false }) },

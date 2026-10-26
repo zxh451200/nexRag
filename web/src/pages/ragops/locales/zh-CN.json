@@ -4,7 +4,18 @@
     "description": "评测、用量、告警、知识缺口、批量问答与内容护栏",
     "searchPlaceholder": "搜索名称",
     "emptyUsage": "暂无用量数据",
-    "tabs": { "eval": "评测", "usage": "用量", "alert": "告警", "gap": "知识缺口", "batch": "批量问答", "guard": "护栏", "push": "推送", "autorag": "AutoRAG", "maintenance": "运维" },
+    "tabs": {
+      "eval": "评测",
+      "usage": "用量",
+      "alert": "告警",
+      "gap": "知识缺口",
+      "batch": "批量问答",
+      "guard": "护栏",
+      "push": "推送",
+      "autorag": "AutoRAG",
+      "maintenance": "运维",
+      "graph": "知识图谱"
+    },
     "field": {
       "name": "名称",
       "description": "描述",
@@ -142,8 +153,17 @@
       "testFailed": "投递未成功",
       "targetPlaceholder": "https://example.com/hook",
       "targetHint": "Webhook 填 http/https 地址；其它渠道填接收人 / 群 ID",
-      "channel": { "webhook": "Webhook", "im": "IM", "email": "邮件", "sms": "短信" },
-      "event": { "answer": "有新回答", "handoff": "转人工", "digest": "运营日报" }
+      "channel": {
+        "webhook": "Webhook",
+        "im": "IM",
+        "email": "邮件",
+        "sms": "短信"
+      },
+      "event": {
+        "answer": "有新回答",
+        "handoff": "转人工",
+        "digest": "运营日报"
+      }
     },
     "autorag": {
       "description": "在无外部模型下自动遍历 topK / similarity / rerank 组合，逐组合评测并给出推荐参数；也可从知识库分块自动生成测试题。",
@@ -233,7 +253,11 @@
       "clearHint": "清除缓存后，检索与问答将在下次请求时重建缓存；请确认影响范围。",
       "clearDone": "已清理 {{count}} 项",
       "scopeLabel": "清理范围",
-      "scope": { "all": "全部", "channel-token": "渠道 Token", "selfheal": "自愈计数" },
+      "scope": {
+        "all": "全部",
+        "channel-token": "渠道 Token",
+        "selfheal": "自愈计数"
+      },
       "reindex": "重建索引",
       "reindexTitle": "重建索引",
       "reindexHint": "按知识库或指定文档重建向量索引，用于修复检索异常或切换模型后刷新。",
@@ -282,6 +306,29 @@
       "batchRequired": "请填写任务名与至少一个问题",
       "targetRequired": "推送目标不能为空",
       "kbRequired": "请填写至少一个知识库 ID"
+    },
+    "graph": {
+      "title": "知识图谱（GraphRAG）",
+      "description": "从 native 引擎分块抽取实体与共现关系；问答开启图谱增强时，用问题命中的实体扩展 1 跳邻居再检索。",
+      "kb": "知识库",
+      "build": "重建图谱",
+      "buildDone": "建图完成：{{entities}} 个实体 / {{relations}} 条关系",
+      "buildSummary": "本次扫描 {{chunks}} 个分块，产出 {{entities}} 个实体 / {{relations}} 条关系",
+      "entityCount": "实体数",
+      "relationCount": "关系数",
+      "entities": "实体",
+      "relations": "关系",
+      "entity": "实体",
+      "mentions": "出现次数",
+      "source": "起点",
+      "target": "终点",
+      "relation": "关系类型",
+      "weight": "权重",
+      "searchEntity": "搜索实体",
+      "selectHint": "先选择知识库，再建图或查看已有图谱。",
+      "emptyEntities": "暂无实体，先点击「重建图谱」",
+      "emptyRelations": "暂无关系",
+      "hint": "图谱仅覆盖 native 引擎分块；RAGFlow 等外部引擎的图谱由引擎侧管理。"
     }
   }
 }

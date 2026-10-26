@@ -26,6 +26,7 @@ import (
 	"nextrag--git/internal/modules/ragmodel"
 	"nextrag--git/internal/ragdoclive"
 	"nextrag--git/internal/ragengine"
+	"nextrag--git/internal/raggraph"
 	"nextrag--git/internal/ragllm"
 	"nextrag--git/internal/ragmetrics"
 	"nextrag--git/internal/ragtext"
@@ -87,6 +88,9 @@ const (
 	agenticMaxQueries     = 2   // 每轮最多改写出的查询条数
 	agenticSnippetRunes   = 400 // 反馈给 LLM 的每个片段最长字符数
 )
+
+// graphMaxQueries 是 GraphRAG 1-hop 邻居扩展最多追加的检索查询数。
+const graphMaxQueries = 3
 
 // envDefaults 读取全局检索开关（只读一次）：NEXRAG_GRAPHRAG / NEXRAG_AGENTIC_RETRIEVAL。
 var (
@@ -177,6 +181,7 @@ type AnswerTrace struct {
 	Intent       string           `json:"intent,omitempty"`
 	Rewritten    string           `json:"rewritten,omitempty"`
 	Queries      []string         `json:"queries,omitempty"`
+	GraphQueries []string         `json:"graphQueries,omitempty"`
 	Agentic      bool             `json:"agentic,omitempty"`
 	Model        string           `json:"model,omitempty"`
 	Mode         string           `json:"mode,omitempty"`
@@ -251,6 +256,20 @@ func Stream(ctx context.Context, d Deps, req Request, onDelta func(string) error
 		return nil, err
 	}
 
+	// GraphRAG（native）：用问题命中的实体做 1-hop 邻居扩展，把邻居实体名追加为额外检索查询。
+	// 图未建 / 未命中实体时返回空，不影响原有检索；外部引擎的图谱在引擎内部生效（见 Request.GraphRAG 透传）。
+	var graphQueries []string
+	if req.GraphRAG {
+		graphStart := time.Now()
+		graphQueries = raggraph.ExpandQueries(ctx, d.DB, req.KBIDs, u.Rewritten, graphMaxQueries)
+		graphQueries = dedupeQueries(graphQueries, append(u.SearchQueries(), u.Rewritten))
+		tr.GraphQueries = graphQueries
+		tr.Stages = append(tr.Stages, TraceStage{
+			Name: "graph", ElapsedMs: time.Since(graphStart).Milliseconds(),
+			Detail: fmt.Sprintf("neighbors=%d", len(graphQueries)),
+		})
+	}
+
 	citations := make([]Citation, 0, 8)
 	if len(datasets) > 0 {
 		eng, eerr := models.Engine(ctx)
@@ -259,7 +278,7 @@ func Stream(ctx context.Context, d Deps, req Request, onDelta func(string) error
 		}
 		if eng != nil {
 			retrieveStart := time.Now()
-			citations, err = retrieveFused(ctx, d.DB, eng, datasets, u, req)
+			citations, err = retrieveFused(ctx, d.DB, eng, datasets, u, req, graphQueries)
 			if err != nil {
 				return nil, err
 			}
@@ -414,13 +433,40 @@ func emitAnswer(a *Answer, onDelta func(string) error) (*Answer, error) {
 
 // retrieveFused 对 SearchQueries() 逐条检索，按分块 id 去重、保留最高分，再按分数降序融合。
 // 这是「关键词 + 向量混合检索」在控制面侧的多查询融合（引擎内部融合见 ragengine）；
+// extra 是 GraphRAG 邻居查询等附加查询，与基础查询一起参与融合；
 // 单查询时行为与原先的单次检索一致，结果数量上限仍为 TopK。
-func retrieveFused(ctx context.Context, db *gorm.DB, eng ragengine.Engine, datasets []string, u Understanding, req Request) ([]Citation, error) {
+func retrieveFused(ctx context.Context, db *gorm.DB, eng ragengine.Engine, datasets []string, u Understanding, req Request, extra []string) ([]Citation, error) {
 	queries := u.SearchQueries()
 	if len(queries) == 0 {
 		queries = []string{u.Rewritten}
 	}
+	if len(extra) > 0 {
+		queries = append(append([]string{}, queries...), extra...)
+	}
 	return retrieveQueries(ctx, db, eng, datasets, queries, req)
+}
+
+// dedupeQueries 去掉与已有关键词重复的附加查询（按归一化文本比较），保持原顺序。
+func dedupeQueries(extra, existing []string) []string {
+	if len(extra) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(existing))
+	for _, q := range existing {
+		if k := strings.ToLower(strings.TrimSpace(q)); k != "" {
+			seen[k] = true
+		}
+	}
+	out := make([]string, 0, len(extra))
+	for _, q := range extra {
+		k := strings.ToLower(strings.TrimSpace(q))
+		if k == "" || seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, q)
+	}
+	return out
 }
 
 // retrieveQueries 对 queries 逐条检索，按分块 id 去重、保留最高分，按分数降序融合，

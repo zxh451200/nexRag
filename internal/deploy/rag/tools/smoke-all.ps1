@@ -186,6 +186,10 @@ try {
     $env:NEXRAG_BASE = $Base
     node (Join-Path $PSScriptRoot "contract-answer-trace.mjs")
     $script:results += [pscustomobject]@{ Name = "contract-answer-trace"; Exit = $LASTEXITCODE }
+    Write-Host "`n=== 4aj. contract-graph.mjs（native GraphRAG：建图 + 1-hop 查询扩展 trace）===" -ForegroundColor Cyan
+    $env:NEXRAG_BASE = $Base
+    node (Join-Path $PSScriptRoot "contract-graph.mjs")
+    $script:results += [pscustomobject]@{ Name = "contract-graph"; Exit = $LASTEXITCODE }
     if ($env:NEXRAG_SMTP_HOST) {
       Write-Host "`n=== 4af. contract-smtp.ps1（真实 SMTP 邮件推送）===" -ForegroundColor Cyan
       & pwsh -File (Join-Path $PSScriptRoot "contract-smtp.ps1") -BaseUrl $Base

@@ -25,6 +25,8 @@ type chatRequest struct {
 	Stream        bool           `json:"stream"`
 	User          string         `json:"user"`
 	StreamOptions *streamOptions `json:"stream_options"`
+	// GraphRAG 是非标准扩展字段：开启图谱增强检索（与站内问答同一套流水线）。
+	GraphRAG bool `json:"graph_rag"`
 }
 
 // streamOptions 对应 OpenAI 的 stream_options；当前仅支持 include_usage。

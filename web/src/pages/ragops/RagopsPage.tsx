@@ -55,6 +55,7 @@ import {
 import { AlertRuleDialog, BatchJobDialog, EvalCaseDialog, EvalSetDialog, GapDialog, GuardPolicyDialog, PushSubscriptionDialog } from './ragopsDialogs'
 import AutoRagTab from './autoragTab'
 import DemoTab from './demoTab'
+import GraphTab from './graphTab'
 import MaintenanceTab from './maintenanceTab'
 
 function Empty({ text }: { text: string }) {
@@ -816,6 +817,7 @@ export default function RagopsPage() {
           <TabsTrigger value="batch">{t('ragops.tabs.batch')}</TabsTrigger>
           <TabsTrigger value="guard">{t('ragops.tabs.guard')}</TabsTrigger>
           <TabsTrigger value="autorag">{t('ragops.tabs.autorag')}</TabsTrigger>
+          <TabsTrigger value="graph">{t('ragops.tabs.graph')}</TabsTrigger>
           <TabsTrigger value="demo">{t('ragops.demo.title')}</TabsTrigger>
           <TabsTrigger value="maintenance">{t('ragops.tabs.maintenance')}</TabsTrigger>
         </TabsList>
@@ -826,6 +828,7 @@ export default function RagopsPage() {
         <TabsContent value="batch"><BatchTab /></TabsContent>
         <TabsContent value="guard"><GuardTab /></TabsContent>
         <TabsContent value="autorag"><AutoRagTab /></TabsContent>
+        <TabsContent value="graph"><GraphTab /></TabsContent>
         <TabsContent value="demo"><DemoTab /></TabsContent>
         <TabsContent value="maintenance"><MaintenanceTab /></TabsContent>
               <TabsContent value="push"><PushTab /></TabsContent>

@@ -110,7 +110,7 @@ type ingestPlan struct {
 }
 
 // planIngest 决定送引擎的内容与留存正文：
-//   - 非图片：原样送引擎；文本类文档按 UTF-8 留存正文；
+//   - 非图片：原样送引擎；文本类文档按 UTF-8 留存正文；PDF / OOXML 先做控制面正文抽取；
 //   - 图片：先 OCR，成功则用 OCR 文本送引擎并留存；失败/未配置时回退原始字节并记录原因。
 func (s *Service) planIngest(ctx context.Context, contentType, filename string, data []byte) ingestPlan {
 	// PDF：数字版优先做版面还原（表格 -> Markdown）；扫描件逐页 OCR；都不行回退原 PDF。
@@ -133,6 +133,31 @@ func (s *Service) planIngest(ctx context.Context, contentType, filename string, 
 			}
 		}
 		return ingestPlan{payload: data, payloadType: contentType}
+	}
+	// Office（OOXML）：控制面直接抽正文/表格，native / none 引擎按文本入库；
+	// RAGFlow 仍送原始文件（deepdoc 解析更强），但同样留存抽取文本供校对 / 重建索引。
+	if isOfficeDoc(filename, contentType) {
+		text, oerr := extractOfficeText(data, filename, contentType)
+		if oerr == nil {
+			payload, payloadType := data, contentType
+			if !s.usesRagflowEngine(ctx) {
+				payload, payloadType = []byte(text), "text/plain"
+			} else if payloadType == "" || normalizeMime(payloadType) == "application/octet-stream" {
+				payloadType = canonicalOfficeMime(officeKind(filename, contentType))
+			}
+			return ingestPlan{payload: payload, payloadType: payloadType, text: text, textSource: "file"}
+		}
+		return ingestPlan{
+			payload: data, payloadType: contentType,
+			note: "office extract skipped: " + oerr.Error(),
+		}
+	}
+	if isLegacyOfficeDoc(filename, contentType) && !s.usesRagflowEngine(ctx) {
+		// .doc/.xls/.ppt 是 OLE 复合文档，标准库不解析；RAGFlow 的 deepdoc 可处理，native 只能明确降级。
+		return ingestPlan{
+			payload: data, payloadType: contentType,
+			note: "office extract skipped: legacy .doc/.xls/.ppt requires RAGFlow or conversion to OOXML",
+		}
 	}
 	if !isImageDoc(filename, contentType) {
 		plan := ingestPlan{payload: data, payloadType: contentType}

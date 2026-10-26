@@ -72,7 +72,7 @@
       "kbIdPlaceholder": "Select a knowledge base",
       "title": "Title",
       "file": "File",
-      "fileHint": "PDF / Word / Excel / Markdown / plain text, parsed by the engine",
+      "fileHint": "PDF / Word (docx) / Excel (xlsx) / PPT (pptx) / Markdown / plain text; native engine extracts Office text and tables, scans go through OCR",
       "filename": "Filename",
       "size": "Size",
       "chunkCount": "Chunks",

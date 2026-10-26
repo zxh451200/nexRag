@@ -35,7 +35,7 @@ var textExts = map[string]bool{
 	".log": true, ".html": true, ".htm": true, ".sql": true, ".ini": true, ".conf": true,
 }
 
-// extractDocumentText 把可读文本类文档转成留存正文；二进制（PDF/Word 等）返回 ok=false。
+// extractDocumentText 把可读文本类文档转成留存正文；二进制（PDF / Office 由各自解析器处理）返回 ok=false。
 // 判定同时看 MIME 与扩展名（上传方 contentType 可能缺失或不准）。
 func extractDocumentText(data []byte, contentType, filename string) (string, bool) {
 	if len(data) == 0 || bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {

@@ -72,7 +72,7 @@
       "kbIdPlaceholder": "请选择知识库",
       "title": "标题",
       "file": "文件",
-      "fileHint": "支持 PDF / Word / Excel / Markdown / 纯文本等，由引擎解析",
+      "fileHint": "支持 PDF / Word(docx) / Excel(xlsx) / PPT(pptx) / Markdown / 纯文本；native 引擎内置 Office 正文与表格抽取，扫描件走 OCR",
       "filename": "文件名",
       "size": "大小",
       "chunkCount": "分块数",

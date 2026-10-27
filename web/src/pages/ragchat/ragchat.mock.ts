@@ -315,6 +315,29 @@ defineMock([
       return next
     },
   },
+  {
+    method: 'POST',
+    url: '/ragchats/tickets/:id/reply',
+    handler: ({ params, body }) => {
+      const cur = findTicket(params.id)
+      const content = String((body as { content?: string })?.content ?? '').trim()
+      if (!content) return mockError(400, 'empty reply')
+      const now = new Date().toISOString()
+      tickets = tickets.map((t) => (t.id === cur.id ? { ...t, status: t.status === 'open' ? 'processing' : t.status, assigneeId: t.assigneeId || '1890000000000000001', updatedAt: now } : t))
+      return { id: genId(), conversationId: cur.conversationId, role: 'agent', content, citations: [], tokens: content.length, latencyMs: 0, feedback: '', feedbackComment: '', guardHit: '', createdAt: now }
+    },
+  },
+  {
+    method: 'POST',
+    url: '/ragchats/tickets/:id/claim',
+    handler: ({ params }) => {
+      const cur = findTicket(params.id)
+      const now = new Date().toISOString()
+      const next: Ticket = { ...cur, status: cur.status === 'open' ? 'processing' : cur.status, assigneeId: '1890000000000000001', updatedAt: now }
+      tickets = tickets.map((t) => (t.id === cur.id ? next : t))
+      return next
+    },
+  },
 ])
 
 /** mock 模式下的流式回答模拟：不经过网络，逐段回调 onEvent。 */

@@ -31,7 +31,7 @@ export interface ConversationForm {
 export interface ChatMessage {
   id: string
   conversationId: string
-  role: 'user' | 'assistant' | 'system'
+  role: 'user' | 'assistant' | 'system' | 'agent'
   content: string
   citations: Citation[]
   tokens: number
@@ -196,6 +196,28 @@ export function useUpdateTicket() {
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: TicketUpdateForm }) =>
       api.put<Ticket>(`/ragchats/tickets/${id}`, data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [...KEY, 'tickets'] }),
+  })
+}
+
+// useReplyTicket 坐席回复工单会话（后端会同时认领并推进状态）。
+export function useReplyTicket(conversationId?: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, content }: { id: string; content: string }) =>
+      api.post<ChatMessage>(`/ragchats/tickets/${id}/reply`, { content }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [...KEY, 'tickets'] })
+      if (conversationId) qc.invalidateQueries({ queryKey: [...KEY, 'detail', conversationId] })
+    },
+  })
+}
+
+// useClaimTicket 把工单认领给当前坐席。
+export function useClaimTicket() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api.post<Ticket>(`/ragchats/tickets/${id}/claim`, {}),
     onSuccess: () => qc.invalidateQueries({ queryKey: [...KEY, 'tickets'] }),
   })
 }

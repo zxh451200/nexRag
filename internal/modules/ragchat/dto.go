@@ -85,6 +85,11 @@ type TicketUpdateForm struct {
 	AssigneeID string `json:"assigneeId"`
 }
 
+// TicketReplyForm 是坐席回复请求体。
+type TicketReplyForm struct {
+	Content string `json:"content" binding:"required,max=4000"`
+}
+
 // TicketView 是工单的接口表示。
 type TicketView struct {
 	ID             idgen.ID  `json:"id"`

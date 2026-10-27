@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Activity, ChevronDown, ChevronRight, Pencil, Plus, Send, Square, ThumbsDown, ThumbsUp, Trash2, UserCog } from 'lucide-react'
+import { Activity, ChevronDown, ChevronRight, Headset, Pencil, Plus, Send, Square, ThumbsDown, ThumbsUp, Trash2, UserCog } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -37,6 +37,7 @@ import {
 import { PromptDialog } from './PromptDialog'
 import { TraceDialog } from './TraceDialog'
 import ArchiveTab from './archiveTab'
+import { WorkbenchDialog } from './WorkbenchDialog'
 import Markdown from './Markdown'
 
 type TabKey = 'chat' | 'prompts' | 'tickets' | 'archive'
@@ -109,6 +110,7 @@ export default function RagchatPage() {
   const [editingPrompt, setEditingPrompt] = useState<PromptTemplate | null>(null)
   const [traceFor, setTraceFor] = useState<AnswerTrace | null>(null)
   const [ticketPage, setTicketPage] = useState(1)
+  const [workbench, setWorkbench] = useState<Ticket | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const syncedConv = useRef<string | null>(null)
@@ -592,6 +594,14 @@ export default function RagchatPage() {
             rowKey="id"
             loading={ticketLoading}
             emptyText={t('ragchat.empty')}
+            rowActions={(row) => (
+              <Can perm="ragchat:edit">
+                <Button variant="ghost" size="sm" onClick={() => setWorkbench(row)}>
+                  <Headset aria-hidden="true" />
+                  {t('ragchat.workbench.open')}
+                </Button>
+              </Can>
+            )}
             pagination={{
               page: ticketPage,
               pageSize: 10,
@@ -599,6 +609,7 @@ export default function RagchatPage() {
               onChange: (p) => setTicketPage(p),
             }}
           />
+          <WorkbenchDialog ticket={workbench} open={!!workbench} onOpenChange={(o) => { if (!o) setWorkbench(null) }} />
         </TabsContent>
 
         <TabsContent value="archive">

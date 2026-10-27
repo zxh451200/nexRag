@@ -66,6 +66,8 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 	r.POST("/ragchats/conversations/:id/ticket", core.Perm("ragchat:edit"), audit("ragchat", "create"), h.CreateTicket)
 	r.GET("/ragchats/tickets", core.Perm("ragchat:list"), h.ListTickets)
 	r.PUT("/ragchats/tickets/:id", core.Perm("ragchat:edit"), audit("ragchat", "update"), h.UpdateTicket)
+	r.POST("/ragchats/tickets/:id/reply", core.Perm("ragchat:edit"), audit("ragchat", "reply"), h.ReplyTicket)
+	r.POST("/ragchats/tickets/:id/claim", core.Perm("ragchat:edit"), audit("ragchat", "claim"), h.ClaimTicket)
 
 	// 长期记忆（管理接口常开；问答召回 / 落库由 NEXRAG_LONGTERM_MEMORY 控制）
 	r.GET("/ragchats/memories", core.Perm("ragchat:list"), h.ListMemories)

@@ -291,6 +291,39 @@ func (h *Handler) UpdateTicket(c *gin.Context) {
 	respond(c, v, err)
 }
 
+// ReplyTicket POST /ragchats/tickets/:id/reply —— 人工坐席回复会话（同时认领给自己并推进到 processing）。
+func (h *Handler) ReplyTicket(c *gin.Context) {
+	id, ok := paramID(c)
+	if !ok {
+		return
+	}
+	var f TicketReplyForm
+	if !response.BindJSON(c, &f) {
+		return
+	}
+	var uid idgen.ID
+	if cl := auth.ClaimsFrom(c); cl != nil {
+		uid = cl.UserID
+	}
+	v, err := h.svc.ReplyTicket(c.Request.Context(), id, f.Content, uid)
+	respond(c, v, err)
+}
+
+// ClaimTicket POST /ragchats/tickets/:id/claim —— 把工单认领给当前坐席。
+func (h *Handler) ClaimTicket(c *gin.Context) {
+	id, ok := paramID(c)
+	if !ok {
+		return
+	}
+	cl := auth.ClaimsFrom(c)
+	if cl == nil || cl.UserID == 0 {
+		response.Fail(c, response.Unauthorized("error.unauthorized"))
+		return
+	}
+	v, err := h.svc.ClaimTicket(c.Request.Context(), id, cl.UserID)
+	respond(c, v, err)
+}
+
 // ---------- 提示词模板 ----------
 
 // ListPrompts GET /ragchats/prompts

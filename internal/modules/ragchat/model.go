@@ -21,6 +21,8 @@ const (
 	RoleUser      = "user"
 	RoleAssistant = "assistant"
 	RoleSystem    = "system"
+	// RoleAgent 是人工坐席在工作台里对会话的人类回复（与 AI 的 assistant 区分）。
+	RoleAgent = "agent"
 )
 
 // 消息反馈。

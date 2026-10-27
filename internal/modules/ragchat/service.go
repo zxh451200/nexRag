@@ -302,7 +302,59 @@ func (s *Service) UpdateTicket(ctx context.Context, id idgen.ID, f TicketUpdateF
 	return &v, nil
 }
 
-// ---------- 提示词模板 ----------
+// ReplyTicket 由人工坐席向工单所属会话追加一条人类回复（role=agent），
+// 并把工单推进到 processing（原为 open 时）；assigneeID>0 时同时认领给该坐席。
+func (s *Service) ReplyTicket(ctx context.Context, id idgen.ID, content string, assigneeID idgen.ID) (*MessageView, error) {
+	content = strings.TrimSpace(content)
+	if content == "" {
+		return nil, badReq("empty reply")
+	}
+	var t Ticket
+	if err := s.db.WithContext(ctx).First(&t, "id = ?", int64(id)).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, response.NotFound("error.not_found")
+		}
+		return nil, err
+	}
+	if t.ConversationID == 0 {
+		return nil, badReq("ticket has no conversation")
+	}
+	msg, err := s.appendMessage(ctx, t.ConversationID, RoleAgent, content, "[]", "", "", 0, 0, 0, "")
+	if err != nil {
+		return nil, err
+	}
+	if assigneeID != 0 {
+		t.AssigneeID = assigneeID
+	}
+	if t.Status == TicketOpen {
+		t.Status = TicketProcessing
+	}
+	if err := s.db.WithContext(ctx).Save(&t).Error; err != nil {
+		return nil, err
+	}
+	v := toMessageView(msg)
+	return &v, nil
+}
+
+// ClaimTicket 把工单认领给当前坐席并置为 processing（幂等）。
+func (s *Service) ClaimTicket(ctx context.Context, id, assigneeID idgen.ID) (*TicketView, error) {
+	var t Ticket
+	if err := s.db.WithContext(ctx).First(&t, "id = ?", int64(id)).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, response.NotFound("error.not_found")
+		}
+		return nil, err
+	}
+	t.AssigneeID = assigneeID
+	if t.Status == TicketOpen {
+		t.Status = TicketProcessing
+	}
+	if err := s.db.WithContext(ctx).Save(&t).Error; err != nil {
+		return nil, err
+	}
+	v := toTicketView(&t)
+	return &v, nil
+}
 
 func toPromptView(m *PromptTemplate) PromptView {
 	return PromptView{

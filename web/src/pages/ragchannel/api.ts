@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { api } from '@/framework/request/http'
 import type { Page, PageQuery } from '@/framework/request/types'
 
-export type ChannelProvider = 'wecom' | 'wechat_mp' | 'dingtalk' | 'feishu'
+export type ChannelProvider = 'wecom' | 'wechat_mp' | 'dingtalk' | 'feishu' | 'telegram' | 'slack'
 
 export interface Channel {
   id: string

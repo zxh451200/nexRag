@@ -69,4 +69,6 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 	d.Public.POST("/ragchannels/:id/callback/wechat_mp", h.WechatMessage)
 	d.Public.POST("/ragchannels/:id/callback/dingtalk", h.DingtalkMessage)
 	d.Public.POST("/ragchannels/:id/callback/feishu", h.FeishuMessage)
+	d.Public.POST("/ragchannels/:id/callback/telegram", h.TelegramMessage)
+	d.Public.POST("/ragchannels/:id/callback/slack", h.SlackEvent)
 }

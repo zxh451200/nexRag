@@ -1,7 +1,9 @@
 package ragchannel
 
 import (
+	"crypto/hmac"
 	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
@@ -325,4 +327,133 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+// ---- Telegram ----
+
+// telegramBody 是 Telegram Bot 的 Update（仅取消息相关字段）。
+type telegramBody struct {
+	UpdateID int64 `json:"update_id"`
+	Message  *struct {
+		MessageID int64  `json:"message_id"`
+		Text      string `json:"text"`
+		Chat      struct {
+			ID int64 `json:"id"`
+		} `json:"chat"`
+		From struct {
+			ID    int64 `json:"id"`
+			IsBot bool  `json:"is_bot"`
+		} `json:"from"`
+	} `json:"message"`
+}
+
+// TelegramMessage POST /ragchannels/:id/callback/telegram
+// 安全：配置了 Token（webhook secret）时，校验请求头 X-Telegram-Bot-Api-Secret-Token 是否相等。
+func (h *Handler) TelegramMessage(c *gin.Context) {
+	ch, ok := h.callbackChannel(c)
+	if !ok {
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(c.Request.Body, callbackMaxBody))
+	if err != nil {
+		c.String(http.StatusBadRequest, "read body failed")
+		return
+	}
+	if secret := strings.TrimSpace(ch.Token); secret != "" && c.GetHeader("X-Telegram-Bot-Api-Secret-Token") != secret {
+		c.JSON(http.StatusForbidden, gin.H{"error": "invalid secret token"})
+		return
+	}
+	var in telegramBody
+	if err := json.Unmarshal(body, &in); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "bad json"})
+		return
+	}
+	if in.Message == nil || strings.TrimSpace(in.Message.Text) == "" || in.Message.From.IsBot {
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+		return
+	}
+	chatID := strconv.FormatInt(in.Message.Chat.ID, 10)
+	msgID := strconv.FormatInt(in.Message.MessageID, 10)
+	answer, _ := h.svc.answer(c.Request.Context(), ch, chatID, in.Message.Text, msgID, string(body))
+	// Telegram 事件回调不支持被动回复：异步调 sendMessage 主动回（best-effort），响应体带 answer 便于契约观测。
+	h.svc.deliverSend(ch, chatID, answer)
+	c.JSON(http.StatusOK, gin.H{"code": 0, "answer": answer})
+}
+
+// ---- Slack ----
+
+// slackBody 覆盖 Slack Events API 的 url_verification 与 event_callback（message 事件）。
+type slackBody struct {
+	Type      string `json:"type"`
+	Challenge string `json:"challenge"`
+	Token     string `json:"token"`
+	Event     struct {
+		Type    string `json:"type"`
+		Subtype string `json:"subtype"`
+		Text    string `json:"text"`
+		User    string `json:"user"`
+		Channel string `json:"channel"`
+		BotID   string `json:"bot_id"`
+	} `json:"event"`
+}
+
+// SlackEvent POST /ragchannels/:id/callback/slack
+// 安全：配置了 Token（Signing Secret）时，校验 X-Slack-Signature（HMAC-SHA256 "v0:{ts}:{body}"）与时间戳偏移（≤5 分钟）。
+func (h *Handler) SlackEvent(c *gin.Context) {
+	ch, ok := h.callbackChannel(c)
+	if !ok {
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(c.Request.Body, callbackMaxBody))
+	if err != nil {
+		c.String(http.StatusBadRequest, "read body failed")
+		return
+	}
+	var in slackBody
+	if err := json.Unmarshal(body, &in); err != nil {
+		c.String(http.StatusBadRequest, "bad json")
+		return
+	}
+	// url_verification 不带签名（Slack 行为），先回 challenge；仅对 event_callback 强制验签。
+	if in.Type == "url_verification" {
+		c.String(http.StatusOK, "%s", in.Challenge)
+		return
+	}
+	if signing := strings.TrimSpace(ch.Token); signing != "" {
+		ts := c.GetHeader("X-Slack-Request-Timestamp")
+		if !slackWithinSkew(ts) || !slackVerify(signing, ts, string(body), c.GetHeader("X-Slack-Signature")) {
+			c.String(http.StatusForbidden, "invalid signature")
+			return
+		}
+	}
+	if in.Type == "event_callback" && in.Event.Type == "message" && in.Event.Subtype == "" &&
+		in.Event.BotID == "" && strings.TrimSpace(in.Event.Text) != "" {
+		answer, _ := h.svc.answer(c.Request.Context(), ch, in.Event.User, in.Event.Text, "", string(body))
+		h.svc.deliverSend(ch, in.Event.Channel, answer)
+	}
+	c.String(http.StatusOK, "OK")
+}
+
+// slackVerify 计算并比对 Slack 请求签名。
+func slackVerify(signingSecret, timestamp, body, signature string) bool {
+	if signingSecret == "" {
+		return true
+	}
+	mac := hmac.New(sha256.New, []byte(signingSecret))
+	mac.Write([]byte("v0:" + timestamp + ":" + body))
+	expected := "v0=" + hex.EncodeToString(mac.Sum(nil))
+	return hmac.Equal([]byte(expected), []byte(signature))
+}
+
+// slackWithinSkew 校验时间戳在 ±5 分钟内，防重放。
+func slackWithinSkew(timestamp string) bool {
+	ts, err := strconv.ParseInt(strings.TrimSpace(timestamp), 10, 64)
+	if err != nil {
+		return false
+	}
+	diff := time.Now().Unix() - ts
+	if diff < 0 {
+		diff = -diff
+	}
+	return diff <= 300
 }

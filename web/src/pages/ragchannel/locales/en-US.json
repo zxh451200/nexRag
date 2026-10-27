@@ -27,7 +27,9 @@
       "wecom": "WeCom",
       "wechat_mp": "WeChat MP",
       "dingtalk": "DingTalk",
-      "feishu": "Feishu"
+      "feishu": "Feishu",
+      "telegram": "Telegram",
+      "slack": "Slack"
     },
     "field": {
       "name": "Name",

@@ -1,5 +1,5 @@
 // Package ragchannel 实现 IM 渠道接入：渠道凭据、渠道→问答应用绑定、外部用户与消息流水，
-// 以及企业微信 / 公众号 / 钉钉 / 飞书 的匿名回调（验签 + 解密 + 检索问答 + 出站回复）。
+// 以及企业微信 / 公众号 / 钉钉 / 飞书 / Telegram / Slack 的匿名回调（验签 + 检索问答 + 出站回复）。
 //
 // 表：biz_rag_channel / biz_rag_channel_binding / biz_rag_channel_user / biz_rag_channel_message。
 // secret 用 core/secret 加密存储（enc:v1:），读取时打码。
@@ -16,6 +16,8 @@ const (
 	ProviderWechatMP = "wechat_mp" // 微信公众号
 	ProviderDingtalk = "dingtalk"  // 钉钉
 	ProviderFeishu   = "feishu"    // 飞书
+	ProviderTelegram = "telegram"  // Telegram Bot
+	ProviderSlack    = "slack"     // Slack（Events API + Web API）
 )
 
 // 消息方向。
@@ -36,7 +38,7 @@ const (
 type Channel struct {
 	database.TenantModel
 	Name           string `gorm:"column:name"`
-	Provider       string `gorm:"column:provider"`         // wecom|wechat_mp|dingtalk|feishu
+	Provider       string `gorm:"column:provider"`         // wecom|wechat_mp|dingtalk|feishu|telegram|slack
 	AppID          string `gorm:"column:app_id"`           // 渠道侧应用标识（CorpID / AppID）
 	AgentID        string `gorm:"column:agent_id"`         // 企微 AgentId 等
 	Secret         string `gorm:"column:secret"`           // 加密存储（enc:v1:）

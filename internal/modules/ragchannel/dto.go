@@ -31,7 +31,7 @@ type View struct {
 // Form 是渠道新增 / 修改的请求体。
 type Form struct {
 	Name           string          `json:"name" binding:"required,max=255"`
-	Provider       string          `json:"provider" binding:"required,oneof=wecom wechat_mp dingtalk feishu"`
+	Provider       string          `json:"provider" binding:"required,oneof=wecom wechat_mp dingtalk feishu telegram slack"`
 	AppID          string          `json:"appId" binding:"max=128"`
 	AgentID        string          `json:"agentId" binding:"max=128"`
 	Secret         string          `json:"secret"`

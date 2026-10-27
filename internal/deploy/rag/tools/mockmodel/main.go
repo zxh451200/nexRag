@@ -35,6 +35,8 @@ func main() {
 	mux.HandleFunc("/v1/chat/completions", handleChat)
 	mux.HandleFunc("/v1/messages", handleAnthropic)
 	mux.HandleFunc("/v1beta/", handleGemini)
+	mux.HandleFunc("/api/chat.postMessage", handleSlackSend)
+	mux.HandleFunc("/mock/lastsend", handleLastSend)
 	mux.HandleFunc("/v1/audio/transcriptions", handleTranscriptions)
 	mux.HandleFunc("/v1/audio/speech", handleSpeech)
 	mux.HandleFunc("/mock/", handleSaaS)
@@ -45,8 +47,14 @@ func main() {
 	log.Printf("mockmodel listening on %s (dim=%d)", *addr, *dim)
 	s3 := newS3State()
 	root := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// 模型 API 前缀优先交给 mux，避免被 path-style 假 S3 当作桶名拦截（如 /v1beta/...）。
-		if p := r.URL.Path; strings.HasPrefix(p, "/v1/") || strings.HasPrefix(p, "/v1beta/") || strings.HasPrefix(p, "/mock/") || p == "/health" {
+		p := r.URL.Path
+		// Telegram sendMessage 路径含 bot token（/bot<token>/sendMessage），ServeMux 不支持段内通配，直接按前缀路由。
+		if strings.HasPrefix(p, "/bot") {
+			handleTelegramSend(w, r)
+			return
+		}
+		// 模型 / 渠道 API 前缀优先交给 mux，避免被 path-style 假 S3 当作桶名拦截（如 /v1beta/、/api/…）。
+		if strings.HasPrefix(p, "/v1/") || strings.HasPrefix(p, "/v1beta/") || strings.HasPrefix(p, "/mock/") || strings.HasPrefix(p, "/api/") || p == "/health" {
 			mux.ServeHTTP(w, r)
 			return
 		}
@@ -602,4 +610,39 @@ func handleGeminiEmbed(w http.ResponseWriter, r *http.Request) {
 		embs = append(embs, map[string]any{"values": []float32{0.1, 0.2, 0.3}})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"embeddings": embs})
+}
+
+// lastSend 记录最近一次 telegram/slack 出站请求，供契约断言「出站确实打到了上游」。
+var lastSend struct {
+	mu   sync.Mutex
+	path string
+	body map[string]any
+	auth string
+}
+
+func recordSend(path, auth string, body map[string]any) {
+	lastSend.mu.Lock()
+	lastSend.path, lastSend.auth, lastSend.body = path, auth, body
+	lastSend.mu.Unlock()
+}
+
+// handleTelegramSend 模拟 Telegram sendMessage：POST /bot<token>/sendMessage。
+func handleTelegramSend(w http.ResponseWriter, r *http.Request) {
+	m, _ := decodeMap(r)
+	recordSend(r.URL.Path, "", m)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": map[string]any{"message_id": 1}})
+}
+
+// handleSlackSend 模拟 Slack chat.postMessage：Authorization: Bearer xoxb-*。
+func handleSlackSend(w http.ResponseWriter, r *http.Request) {
+	m, _ := decodeMap(r)
+	recordSend(r.URL.Path, r.Header.Get("Authorization"), m)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "channel": "C_MOCK", "ts": "0"})
+}
+
+// handleLastSend 返回最近一次出站记录。
+func handleLastSend(w http.ResponseWriter, r *http.Request) {
+	lastSend.mu.Lock()
+	defer lastSend.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"path": lastSend.path, "auth": lastSend.auth, "body": lastSend.body})
 }

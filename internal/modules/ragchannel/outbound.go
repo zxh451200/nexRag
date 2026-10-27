@@ -29,6 +29,8 @@ var providerBase = map[string]string{
 	ProviderWechatMP: "https://api.weixin.qq.com",
 	ProviderDingtalk: "https://oapi.dingtalk.com",
 	ProviderFeishu:   "https://open.feishu.cn",
+	ProviderTelegram: "https://api.telegram.org",
+	ProviderSlack:    "https://slack.com/api",
 }
 
 // channelConfig 解析渠道的 JSON 扩展配置为字符串 map（值形如 apiBase、receiveIdType）。
@@ -62,8 +64,9 @@ func (s *Service) SendOutbound(ctx context.Context, ch *Channel, externalUser, t
 	if err != nil {
 		return fmt.Errorf("解密渠道密钥失败: %w", err)
 	}
-	if strings.TrimSpace(ch.AppID) == "" || strings.TrimSpace(secret) == "" {
-		return errors.New("渠道缺少 appId / secret，无法主动发送")
+	// telegram / slack 用 bot token（存 secret）直发，无需 appId；其余 provider 需要 appId + secret 换 token。
+	if strings.TrimSpace(secret) == "" || (ch.Provider != ProviderTelegram && ch.Provider != ProviderSlack && strings.TrimSpace(ch.AppID) == "") {
+		return errors.New("渠道缺少凭据（appId / secret），无法主动发送")
 	}
 	base := s.apiBase(ch)
 	if base == "" {
@@ -124,6 +127,9 @@ func fetchToken(ctx context.Context, base string, ch *Channel, secret string) (s
 			return "", 0, err
 		}
 		return tokenFrom(body, "tenant_access_token", "expire")
+	case ProviderTelegram, ProviderSlack:
+		// bot token 即凭据本身，无需换 token（secret 里存的就是 bot token）。
+		return secret, 24 * time.Hour, nil
 	default:
 		return "", 0, fmt.Errorf("未知 provider %q", ch.Provider)
 	}
@@ -177,6 +183,14 @@ func (s *Service) postMessage(ctx context.Context, ch *Channel, base, token, to,
 		content, _ := json.Marshal(map[string]string{"text": text})
 		payload = map[string]any{"receive_id": to, "msg_type": "text", "content": string(content)}
 		headers = map[string]string{"Authorization": "Bearer " + token}
+	case ProviderTelegram:
+		// token 即 bot token，走 /bot<token>/sendMessage；chat_id 用事件里的会话 id。
+		endpoint = base + "/bot" + url.PathEscape(token) + "/sendMessage"
+		payload = map[string]any{"chat_id": to, "text": text, "disable_web_page_preview": true}
+	case ProviderSlack:
+		endpoint = base + "/chat.postMessage"
+		payload = map[string]any{"channel": to, "text": text}
+		headers = map[string]string{"Authorization": "Bearer " + token}
 	default:
 		return fmt.Errorf("未知 provider %q", ch.Provider)
 	}
@@ -187,6 +201,19 @@ func (s *Service) postMessage(ctx context.Context, ch *Channel, base, token, to,
 	var m map[string]any
 	if err := json.Unmarshal(body, &m); err != nil {
 		return fmt.Errorf("解析发送响应失败: %w", err)
+	}
+	if ch.Provider == ProviderTelegram || ch.Provider == ProviderSlack {
+		// telegram / slack 用 ok:false + 描述字段表失败。
+		if okv, present := m["ok"]; present {
+			if b, isBool := okv.(bool); isBool && !b {
+				msg := obStr(m["description"])
+				if msg == "" {
+					msg = obStr(m["error"])
+				}
+				return fmt.Errorf("上游返回 ok=false %s", msg)
+			}
+		}
+		return nil
 	}
 	return providerErr(m)
 }
@@ -350,5 +377,19 @@ func (s *Service) deliverFeishuReply(ch *Channel, messageID, answer string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = s.ReplyOutbound(ctx, &chCopy, messageID, answer)
+	}()
+}
+
+// deliverSend 在后台把回答主动发给触发消息的会话（Telegram 用 chat_id、Slack 用 channel）：
+// 二者事件回调都不支持被动回复，必须调 Web API 主动发。best-effort，失败只吞掉、不影响回调响应。
+func (s *Service) deliverSend(ch *Channel, chatID, answer string) {
+	if ch == nil || strings.TrimSpace(answer) == "" || strings.TrimSpace(chatID) == "" {
+		return
+	}
+	chCopy := *ch
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = s.SendOutbound(ctx, &chCopy, chatID, answer)
 	}()
 }

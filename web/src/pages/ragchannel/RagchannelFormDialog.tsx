@@ -20,7 +20,7 @@ export interface RagchannelFormDialogProps {
   editing?: Channel | null
 }
 
-const PROVIDERS: ChannelProvider[] = ['wecom', 'wechat_mp', 'dingtalk', 'feishu']
+const PROVIDERS: ChannelProvider[] = ['wecom', 'wechat_mp', 'dingtalk', 'feishu', 'telegram', 'slack']
 
 interface FormValues {
   name: string

@@ -218,6 +218,11 @@ try {
     } else {
       Write-Host "  [skip] 未同时找到 python 与 go，跳过 contract-sdk-pygo" -ForegroundColor Yellow
     }
+    Write-Host "`n=== 4am. contract-model-vendors.mjs（多厂商模型适配器：Anthropic / Gemini 走真实 HTTP）===" -ForegroundColor Cyan
+    $env:NEXRAG_BASE = $Base
+    $env:NEXRAG_MOCK_URL = $Mock
+    node (Join-Path $PSScriptRoot "contract-model-vendors.mjs")
+    $script:results += [pscustomobject]@{ Name = "contract-model-vendors"; Exit = $LASTEXITCODE }
     if ($env:NEXRAG_OBJSTORE_KIND -eq "s3") {
       Write-Host "`n=== 4ab. contract-objstore-s3-backup.mjs（S3 备份落盘 + ListObjectsV2 + 恢复预检）===" -ForegroundColor Cyan
       node (Join-Path $PSScriptRoot "contract-objstore-s3-backup.mjs")

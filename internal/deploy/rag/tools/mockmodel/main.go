@@ -33,6 +33,8 @@ func main() {
 	mux.HandleFunc("/v1/embeddings", func(w http.ResponseWriter, r *http.Request) { handleEmbeddings(w, r, *dim) })
 	mux.HandleFunc("/v1/rerank", handleRerank)
 	mux.HandleFunc("/v1/chat/completions", handleChat)
+	mux.HandleFunc("/v1/messages", handleAnthropic)
+	mux.HandleFunc("/v1beta/", handleGemini)
 	mux.HandleFunc("/v1/audio/transcriptions", handleTranscriptions)
 	mux.HandleFunc("/v1/audio/speech", handleSpeech)
 	mux.HandleFunc("/mock/", handleSaaS)
@@ -43,6 +45,11 @@ func main() {
 	log.Printf("mockmodel listening on %s (dim=%d)", *addr, *dim)
 	s3 := newS3State()
 	root := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 模型 API 前缀优先交给 mux，避免被 path-style 假 S3 当作桶名拦截（如 /v1beta/...）。
+		if p := r.URL.Path; strings.HasPrefix(p, "/v1/") || strings.HasPrefix(p, "/v1beta/") || strings.HasPrefix(p, "/mock/") || p == "/health" {
+			mux.ServeHTTP(w, r)
+			return
+		}
 		if s3.handle(w, r) {
 			return
 		}
@@ -502,4 +509,97 @@ func handleSaaS(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "mock path not found: " + p})
 	}
+}
+
+// handleAnthropic 模拟 Anthropic Messages API（POST /v1/messages），支持非流式与 SSE 流式。
+// 用 x-api-key 鉴权（与 OpenAI 的 Authorization 不同），以便真实验证供应商适配器的请求/响应映射。
+func handleAnthropic(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if r.Header.Get("x-api-key") == "" || r.Header.Get("anthropic-version") == "" {
+		writeErr(w, http.StatusUnauthorized, "missing x-api-key / anthropic-version")
+		return
+	}
+	m, ok := decodeMap(r)
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	answer := "anthropic-mock：已收到（Messages API）。"
+	stream, _ := m["stream"].(bool)
+	if !stream {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"id": "msg_mock", "type": "message", "role": "assistant",
+			"content": []any{map[string]any{"type": "text", "text": answer}},
+			"usage":   map[string]any{"input_tokens": 8, "output_tokens": 8},
+		})
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.WriteHeader(http.StatusOK)
+	fl, _ := w.(http.Flusher)
+	b, _ := json.Marshal(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": answer}})
+	fmt.Fprintf(w, "event: content_block_delta\ndata: %s\n\n", b)
+	if fl != nil {
+		fl.Flush()
+	}
+	fmt.Fprint(w, "data: {\"type\":\"message_stop\"}\n\n")
+	if fl != nil {
+		fl.Flush()
+	}
+}
+
+// handleGemini 模拟 Google Gemini generateContent / streamGenerateContent / batchEmbedContents。
+// 用 x-goog-api-key 鉴权。
+func handleGemini(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if r.Header.Get("x-goog-api-key") == "" {
+		writeErr(w, http.StatusUnauthorized, "missing x-goog-api-key")
+		return
+	}
+	if strings.Contains(r.URL.Path, ":batchEmbedContents") {
+		handleGeminiEmbed(w, r)
+		return
+	}
+	_, _ = decodeMap(r) // 校验体可解析
+	answer := "gemini-mock：已收到（generateContent）。"
+	if !strings.Contains(r.URL.Path, ":streamGenerateContent") {
+		writeJSON(w, http.StatusOK, geminiTextResp(answer))
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.WriteHeader(http.StatusOK)
+	fl, _ := w.(http.Flusher)
+	b, _ := json.Marshal(geminiTextResp(answer))
+	fmt.Fprintf(w, "data: %s\n\n", b)
+	if fl != nil {
+		fl.Flush()
+	}
+}
+
+func geminiTextResp(text string) map[string]any {
+	return map[string]any{
+		"candidates": []any{map[string]any{
+			"content": map[string]any{"role": "model", "parts": []any{map[string]any{"text": text}}},
+		}},
+	}
+}
+
+func handleGeminiEmbed(w http.ResponseWriter, r *http.Request) {
+	m, ok := decodeMap(r)
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	reqs, _ := m["requests"].([]any)
+	embs := make([]any, 0, len(reqs))
+	for range reqs {
+		embs = append(embs, map[string]any{"values": []float32{0.1, 0.2, 0.3}})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"embeddings": embs})
 }

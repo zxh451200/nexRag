@@ -18,10 +18,11 @@ import (
 
 // 分类错误。
 var (
-	ErrDisabled = errors.New("ragllm: disabled")
-	ErrBadInput = errors.New("ragllm: bad input")
-	ErrUpstream = errors.New("ragllm: upstream error")
-	ErrTimeout  = errors.New("ragllm: upstream timeout")
+	ErrDisabled    = errors.New("ragllm: disabled")
+	ErrBadInput    = errors.New("ragllm: bad input")
+	ErrUpstream    = errors.New("ragllm: upstream error")
+	ErrTimeout     = errors.New("ragllm: upstream timeout")
+	ErrUnsupported = errors.New("ragllm: provider not supported for this operation")
 )
 
 const (
@@ -92,19 +93,29 @@ func New(cfg Config) *Client {
 // Config 返回客户端配置。
 func (c *Client) Config() Config { return c.cfg }
 
-func (c *Client) post(ctx context.Context, path string, body any) (*http.Response, error) {
-	raw, err := json.Marshal(body)
-	if err != nil {
-		return nil, fmt.Errorf("%w: encode", ErrBadInput)
+// provider 返回归一化（小写）的供应商标识；空 = openai 兼容。
+func (c *Client) provider() string { return strings.ToLower(strings.TrimSpace(c.cfg.Provider)) }
+
+// send 是底层请求：自定义 URL / 头 / 体，做统一的状态码与错误分类。
+func (c *Client) send(ctx context.Context, method, url string, headers map[string]string, body any) (*http.Response, error) {
+	var rdr io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return nil, fmt.Errorf("%w: encode", ErrBadInput)
+		}
+		rdr = bytes.NewReader(raw)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.BaseURL+path, bytes.NewReader(raw))
+	req, err := http.NewRequestWithContext(ctx, method, url, rdr)
 	if err != nil {
 		return nil, fmt.Errorf("%w: bad request", ErrBadInput)
 	}
-	req.Header.Set("Content-Type", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	req.Header.Set("Accept", "application/json")
-	if c.cfg.APIKey != "" {
-		req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
+	for k, v := range headers {
+		req.Header.Set(k, v)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -118,6 +129,14 @@ func (c *Client) post(ctx context.Context, path string, body any) (*http.Respons
 	return resp, nil
 }
 
+func (c *Client) post(ctx context.Context, path string, body any) (*http.Response, error) {
+	headers := map[string]string{}
+	if c.cfg.APIKey != "" {
+		headers["Authorization"] = "Bearer " + c.cfg.APIKey
+	}
+	return c.send(ctx, http.MethodPost, c.cfg.BaseURL+path, headers, body)
+}
+
 func classify(ctx context.Context, err error) error {
 	var ne net.Error
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
@@ -128,6 +147,12 @@ func classify(ctx context.Context, err error) error {
 
 // Chat 非流式对话，返回完整回答。
 func (c *Client) Chat(ctx context.Context, msgs []Message, opts ChatOptions) (string, error) {
+	switch c.provider() {
+	case "anthropic":
+		return c.anthropicChat(ctx, msgs, opts)
+	case "gemini":
+		return c.geminiChat(ctx, msgs, opts)
+	}
 	body := map[string]any{"model": c.cfg.Model, "messages": msgs, "stream": false}
 	if opts.MaxTokens > 0 {
 		body["max_tokens"] = opts.MaxTokens
@@ -159,6 +184,12 @@ func (c *Client) Chat(ctx context.Context, msgs []Message, opts ChatOptions) (st
 
 // ChatStream 流式对话，逐段回调 onDelta（增量文本）；返回完整回答。
 func (c *Client) ChatStream(ctx context.Context, msgs []Message, opts ChatOptions, onDelta func(string) error) (string, error) {
+	switch c.provider() {
+	case "anthropic":
+		return c.anthropicChatStream(ctx, msgs, opts, onDelta)
+	case "gemini":
+		return c.geminiChatStream(ctx, msgs, opts, onDelta)
+	}
 	body := map[string]any{"model": c.cfg.Model, "messages": msgs, "stream": true}
 	if opts.MaxTokens > 0 {
 		body["max_tokens"] = opts.MaxTokens
@@ -216,6 +247,12 @@ func (c *Client) Embed(ctx context.Context, inputs []string) ([][]float32, error
 	if len(inputs) == 0 {
 		return nil, ErrBadInput
 	}
+	switch c.provider() {
+	case "anthropic":
+		return nil, ErrUnsupported
+	case "gemini":
+		return c.geminiEmbed(ctx, inputs)
+	}
 	body := map[string]any{"model": c.cfg.Model, "input": inputs}
 	resp, err := c.post(ctx, "/embeddings", body)
 	if err != nil {
@@ -248,6 +285,10 @@ func (c *Client) Embed(ctx context.Context, inputs []string) ([][]float32, error
 func (c *Client) Rerank(ctx context.Context, query string, docs []string, topN int) ([]RerankHit, error) {
 	if strings.TrimSpace(query) == "" || len(docs) == 0 {
 		return nil, ErrBadInput
+	}
+	switch c.provider() {
+	case "anthropic", "gemini":
+		return nil, ErrUnsupported
 	}
 	body := map[string]any{"model": c.cfg.Model, "query": query, "documents": docs}
 	if topN > 0 {

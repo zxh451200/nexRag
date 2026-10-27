@@ -209,6 +209,15 @@ try {
     $env:NEXRAG_BASE = $Base
     node (Join-Path $PSScriptRoot "contract-js-sdk.mjs")
     $script:results += [pscustomobject]@{ Name = "contract-js-sdk"; Exit = $LASTEXITCODE }
+    if ((Get-Command python -ErrorAction SilentlyContinue) -and (Get-Command go -ErrorAction SilentlyContinue)) {
+      Write-Host "`n=== 4al. contract-sdk-pygo.mjs（Python + Go SDK 真实后端 E2E）===" -ForegroundColor Cyan
+      $env:NEXRAG_BASE = $Base
+      $env:NEXRAG_MOCK_URL = $Mock
+      node (Join-Path $PSScriptRoot "contract-sdk-pygo.mjs")
+      $script:results += [pscustomobject]@{ Name = "contract-sdk-pygo"; Exit = $LASTEXITCODE }
+    } else {
+      Write-Host "  [skip] 未同时找到 python 与 go，跳过 contract-sdk-pygo" -ForegroundColor Yellow
+    }
     if ($env:NEXRAG_OBJSTORE_KIND -eq "s3") {
       Write-Host "`n=== 4ab. contract-objstore-s3-backup.mjs（S3 备份落盘 + ListObjectsV2 + 恢复预检）===" -ForegroundColor Cyan
       node (Join-Path $PSScriptRoot "contract-objstore-s3-backup.mjs")

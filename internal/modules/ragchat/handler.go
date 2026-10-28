@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -324,13 +325,28 @@ func (h *Handler) ClaimTicket(c *gin.Context) {
 	respond(c, v, err)
 }
 
-// ListTicketNotes GET /ragchats/tickets/:id/notes —— 工单内部备注列表。
+// ListTicketNotes GET /ragchats/tickets/:id/notes —— 工单内部备注列表（私密备注只返回自己的）。
 func (h *Handler) ListTicketNotes(c *gin.Context) {
 	id, ok := paramID(c)
 	if !ok {
 		return
 	}
-	list, err := h.svc.ListTicketNotes(c.Request.Context(), id)
+	var uid idgen.ID
+	if cl := auth.ClaimsFrom(c); cl != nil {
+		uid = cl.UserID
+	}
+	list, err := h.svc.ListTicketNotes(c.Request.Context(), id, uid)
+	respond(c, list, err)
+}
+
+// MentionCandidates GET /ragchats/mention-candidates?keyword=&limit= —— @ 补全候选（只回用户名/昵称）。
+func (h *Handler) MentionCandidates(c *gin.Context) {
+	var uid idgen.ID
+	if cl := auth.ClaimsFrom(c); cl != nil {
+		uid = cl.UserID
+	}
+	limit, _ := strconv.Atoi(strings.TrimSpace(c.Query("limit")))
+	list, err := h.svc.MentionCandidates(c.Request.Context(), c.Query("keyword"), uid, limit)
 	respond(c, list, err)
 }
 
@@ -349,7 +365,7 @@ func (h *Handler) AddTicketNote(c *gin.Context) {
 	if cl := auth.ClaimsFrom(c); cl != nil {
 		uid, uname = cl.UserID, cl.Username
 	}
-	v, err := h.svc.AddTicketNote(c.Request.Context(), id, uid, uname, f.Content)
+	v, err := h.svc.AddTicketNote(c.Request.Context(), id, uid, uname, f.Content, f.Visibility)
 	respond(c, v, err)
 }
 
@@ -380,7 +396,11 @@ func (h *Handler) DeleteTicketNote(c *gin.Context) {
 		response.Fail(c, response.BadRequest("error.bad_request"))
 		return
 	}
-	respond(c, nil, h.svc.DeleteTicketNote(c.Request.Context(), nid))
+	var uid idgen.ID
+	if cl := auth.ClaimsFrom(c); cl != nil {
+		uid = cl.UserID
+	}
+	respond(c, nil, h.svc.DeleteTicketNote(c.Request.Context(), nid, uid))
 }
 
 // ---------- 提示词模板 ----------

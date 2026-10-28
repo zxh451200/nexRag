@@ -256,6 +256,9 @@ try {
     $env:NEXRAG_MOCK_URL = $Mock
     node (Join-Path $PSScriptRoot "contract-sla.mjs")
     $script:results += [pscustomobject]@{ Name = "contract-sla"; Exit = $LASTEXITCODE }
+    Write-Host "`n=== 4au. contract-note-visibility.ps1（备注可见性 + @ 补全候选：私密仅作者可见/他人不可删）===" -ForegroundColor Cyan
+    & pwsh -File (Join-Path $PSScriptRoot "contract-note-visibility.ps1") -BaseUrl $Base
+    $script:results += [pscustomobject]@{ Name = "contract-note-visibility"; Exit = $LASTEXITCODE }
     if ($env:NEXRAG_OBJSTORE_KIND -eq "s3") {
       Write-Host "`n=== 4ab. contract-objstore-s3-backup.mjs（S3 备份落盘 + ListObjectsV2 + 恢复预检）===" -ForegroundColor Cyan
       node (Join-Path $PSScriptRoot "contract-objstore-s3-backup.mjs")

@@ -369,6 +369,23 @@ defineMock([
   },
   {
     method: 'GET',
+    url: '/ragchats/mention-candidates',
+    handler: ({ query }) => {
+      const raw = String(query.keyword ?? '').trim()
+      const kw = raw.toLowerCase()
+      const people = [
+        { username: 'admin', nickname: '管理员' },
+        { username: 'agent.li', nickname: '李四' },
+        { username: 'agent.wang', nickname: '王五' },
+      ]
+      return people
+        .filter((p) => p.username !== 'admin')
+        .filter((p) => !kw || p.username.toLowerCase().includes(kw) || p.nickname.includes(raw))
+        .slice(0, Number(query.limit ?? 8) || 8)
+    },
+  },
+  {
+    method: 'GET',
     url: '/ragchats/tickets/:id/notes',
     handler: ({ params }) => ticketNotes.filter((n) => n.ticketId === params.id),
   },
@@ -377,11 +394,15 @@ defineMock([
     url: '/ragchats/tickets/:id/notes',
     handler: ({ params, body }) => {
       findTicket(params.id)
-      const content = String((body as { content?: string })?.content ?? '').trim()
+      const f = body as { content?: string; visibility?: string }
+      const content = String(f?.content ?? '').trim()
       if (!content) return mockError(400, 'empty note')
+      const visibility = f?.visibility === 'private' ? 'private' : 'team'
       const row: TicketNote = {
         id: genId(), ticketId: params.id, authorId: '1890000000000000001', authorName: 'admin',
-        content, mentions: (content.match(/@[0-9A-Za-z_\u4e00-\u9fa5.+-]+/g) ?? []).length,
+        content, visibility,
+        // 私密备注不发 @ 通知，和真后端一致
+        mentions: visibility === 'private' ? 0 : (content.match(/@[0-9A-Za-z_\u4e00-\u9fa5.+-]+/g) ?? []).length,
         createdAt: new Date().toISOString(),
       }
       ticketNotes = [...ticketNotes, row]

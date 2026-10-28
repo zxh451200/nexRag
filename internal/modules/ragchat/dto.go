@@ -92,7 +92,14 @@ type TicketReplyForm struct {
 
 // TicketNoteForm 是新增内部备注的请求体。
 type TicketNoteForm struct {
-	Content string `json:"content" binding:"required,max=2000"`
+	Content    string `json:"content" binding:"required,max=2000"`
+	Visibility string `json:"visibility" binding:"omitempty,oneof=team private"`
+}
+
+// MentionCandidate 是 @ 补全的候选项：只回用户名与昵称，不带手机号/邮箱等资料。
+type MentionCandidate struct {
+	Username string `json:"username"`
+	Nickname string `json:"nickname"`
 }
 
 // TicketNoteView 是内部备注的接口表示。
@@ -102,7 +109,8 @@ type TicketNoteView struct {
 	AuthorID   idgen.ID  `json:"authorId"`
 	AuthorName string    `json:"authorName"`
 	Content    string    `json:"content"`
-	Mentions   int       `json:"mentions"` // 本次 @ 提及实际发出的站内通知条数
+	Visibility string    `json:"visibility"` // team | private
+	Mentions   int       `json:"mentions"`   // 本次 @ 提及实际发出的站内通知条数
 	CreatedAt  time.Time `json:"createdAt"`
 }
 

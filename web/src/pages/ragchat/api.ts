@@ -250,8 +250,15 @@ export interface TicketNote {
   authorId: string
   authorName: string
   content: string
+  /** team=团队可见（默认）；private=仅作者本人可见 */
+  visibility: 'team' | 'private'
   mentions: number
   createdAt: string
+}
+
+export interface MentionCandidate {
+  username: string
+  nickname: string
 }
 
 export function useTicketNotes(ticketId: string | null) {
@@ -265,8 +272,19 @@ export function useTicketNotes(ticketId: string | null) {
 export function useAddTicketNote(ticketId: string | null) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (content: string) => api.post<TicketNote>(`/ragchats/tickets/${ticketId}/notes`, { content }),
+    mutationFn: (input: { content: string; visibility?: 'team' | 'private' }) =>
+      api.post<TicketNote>(`/ragchats/tickets/${ticketId}/notes`, input),
     onSuccess: () => qc.invalidateQueries({ queryKey: [...KEY, 'ticketNotes', ticketId] }),
+  })
+}
+
+// useMentionCandidates 给备注输入框的 @ 补全：只在有 @ 前缀时才请求。
+export function useMentionCandidates(query: string | null) {
+  return useQuery({
+    queryKey: [...KEY, 'mention-candidates', query],
+    queryFn: () => api.get<MentionCandidate[]>('/ragchats/mention-candidates', { keyword: query ?? '', limit: 8 }),
+    enabled: query !== null,
+    staleTime: 30_000,
   })
 }
 

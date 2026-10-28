@@ -38,6 +38,12 @@ const (
 	TicketClosed     = "closed"
 )
 
+// 内部备注可见性。
+const (
+	NoteVisibilityTeam    = "team"    // 有 ragchat:list 的坐席都能看到（默认）
+	NoteVisibilityPrivate = "private" // 仅作者本人可见
+)
+
 // Conversation 对应表 biz_rag_conversation：一次会话（问答线程）。
 type Conversation struct {
 	database.TenantModel
@@ -114,6 +120,8 @@ type TicketNote struct {
 	AuthorID   idgen.ID `gorm:"column:author_id"`
 	AuthorName string   `gorm:"column:author_name"`
 	Content    string   `gorm:"column:content"`
+	// Visibility 是备注可见性：team（默认，有 ragchat:list 的坐席都能看）| private（仅作者本人）。
+	Visibility string `gorm:"column:visibility"`
 }
 
 func (TicketNote) TableName() string { return "biz_rag_ticket_note" }

@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"nextrag--git/core/response"
+	"nextrag--git/core/tenant"
 	"nextrag--git/internal/raghandoff"
 	"nextrag--git/internal/ragllm"
 	"nextrag--git/internal/ragmention"
@@ -509,16 +510,26 @@ func (s *Service) ClaimTicket(ctx context.Context, id, assigneeID idgen.ID) (*Ti
 func toTicketNoteView(m *TicketNote) TicketNoteView {
 	return TicketNoteView{
 		ID: m.ID, TicketID: m.TicketID, AuthorID: m.AuthorID, AuthorName: m.AuthorName,
-		Content: m.Content, CreatedAt: m.CreatedAt,
+		Content: m.Content, Visibility: noteVisibility(m.Visibility), CreatedAt: m.CreatedAt,
 	}
 }
 
+// noteVisibility 归一化备注可见性：历史行（空串）按 team 处理，非法值也按 team。
+func noteVisibility(v string) string {
+	if strings.EqualFold(strings.TrimSpace(v), NoteVisibilityPrivate) {
+		return NoteVisibilityPrivate
+	}
+	return NoteVisibilityTeam
+}
+
 // AddTicketNote 给工单加一条内部备注（终端用户不可见）。
-func (s *Service) AddTicketNote(ctx context.Context, ticketID, authorID idgen.ID, authorName, content string) (*TicketNoteView, error) {
+// visibility=private 的备注只有作者本人能读；私密备注不触发 @ 提及通知（对方根本看不到内容）。
+func (s *Service) AddTicketNote(ctx context.Context, ticketID, authorID idgen.ID, authorName, content, visibility string) (*TicketNoteView, error) {
 	content = strings.TrimSpace(content)
 	if content == "" {
 		return nil, badReq("empty note")
 	}
+	vis := noteVisibility(visibility)
 	var t Ticket
 	if err := s.db.WithContext(ctx).First(&t, "id = ?", int64(ticketID)).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -526,21 +537,26 @@ func (s *Service) AddTicketNote(ctx context.Context, ticketID, authorID idgen.ID
 		}
 		return nil, err
 	}
-	n := TicketNote{TicketID: ticketID, AuthorID: authorID, AuthorName: strings.TrimSpace(authorName), Content: content}
+	n := TicketNote{TicketID: ticketID, AuthorID: authorID, AuthorName: strings.TrimSpace(authorName), Content: content, Visibility: vis}
 	if err := s.db.WithContext(ctx).Create(&n).Error; err != nil {
 		return nil, err
 	}
 	v := toTicketNoteView(&n)
-	// 备注里的 @ 提及进框架站内消息中心（顶栏铃铛 / 消息页 / SSE 都是现成的）；
-	// 尽力而为，失败只表现为 mentions=0，不影响备注本身。
-	v.Mentions = ragmention.Notify(ctx, s.db, s.mention, authorID, authorName, content, clipRunes(t.Question, 200), "/ragchat")
+	if vis == NoteVisibilityTeam {
+		// 备注里的 @ 提及进框架站内消息中心（顶栏铃铛 / 消息页 / SSE 都是现成的）；
+		// 尽力而为，失败只表现为 mentions=0，不影响备注本身。
+		v.Mentions = ragmention.Notify(ctx, s.db, s.mention, authorID, authorName, content, clipRunes(t.Question, 200), "/ragchat")
+	}
 	return &v, nil
 }
 
-// ListTicketNotes 返回工单的内部备注（时间正序）。
-func (s *Service) ListTicketNotes(ctx context.Context, ticketID idgen.ID) ([]TicketNoteView, error) {
+// ListTicketNotes 返回 viewer 能看到的工单内部备注（时间正序）：
+// 团队备注所有人可见，私密备注只有作者自己可见。
+func (s *Service) ListTicketNotes(ctx context.Context, ticketID, viewerID idgen.ID) ([]TicketNoteView, error) {
 	var rows []TicketNote
-	if err := s.db.WithContext(ctx).Where("ticket_id = ?", int64(ticketID)).Order("id ASC").Find(&rows).Error; err != nil {
+	if err := s.db.WithContext(ctx).
+		Where("ticket_id = ? AND (visibility <> ? OR author_id = ?)", int64(ticketID), NoteVisibilityPrivate, int64(viewerID)).
+		Order("id ASC").Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := make([]TicketNoteView, len(rows))
@@ -550,9 +566,9 @@ func (s *Service) ListTicketNotes(ctx context.Context, ticketID idgen.ID) ([]Tic
 	return out, nil
 }
 
-// DeleteTicketNote 删除一条内部备注（按 id，租户隔离由插件保证）。
-func (s *Service) DeleteTicketNote(ctx context.Context, id idgen.ID) error {
-	res := s.db.WithContext(ctx).Where("id = ?", int64(id)).Delete(&TicketNote{})
+// DeleteTicketNote 删除一条内部备注：只有作者能删（别人的备注按「不存在」处理，不暴露存在性）。
+func (s *Service) DeleteTicketNote(ctx context.Context, id, actorID idgen.ID) error {
+	res := s.db.WithContext(ctx).Where("id = ? AND author_id = ?", int64(id), int64(actorID)).Delete(&TicketNote{})
 	if res.Error != nil {
 		return res.Error
 	}
@@ -560,6 +576,33 @@ func (s *Service) DeleteTicketNote(ctx context.Context, id idgen.ID) error {
 		return response.NotFound("error.not_found")
 	}
 	return nil
+}
+
+// MentionCandidates 给 @ 补全用：按用户名或昵称模糊匹配当前租户的在岗用户，排除发起人自己。
+// 只返回用户名与昵称，不带手机号/邮箱等资料；上限 20。
+func (s *Service) MentionCandidates(ctx context.Context, keyword string, self idgen.ID, limit int) ([]MentionCandidate, error) {
+	tid, ok := tenant.From(ctx)
+	if !ok {
+		return []MentionCandidate{}, nil
+	}
+	if limit <= 0 || limit > 20 {
+		limit = 10
+	}
+	sql := "SELECT username, nickname FROM sys_user" +
+		" WHERE tenant_id = ? AND deleted_at IS NULL AND status = '1' AND id <> ?"
+	args := []any{int64(tid), int64(self)}
+	if kw := strings.TrimSpace(keyword); kw != "" {
+		like := likeArg(kw)
+		sql += " AND (username LIKE ? OR nickname LIKE ?)"
+		args = append(args, like, like)
+	}
+	sql += " ORDER BY username ASC LIMIT ?"
+	args = append(args, limit)
+	var rows []MentionCandidate
+	if err := s.db.WithContext(ctx).Raw(sql, args...).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
 }
 
 func toPromptView(m *PromptTemplate) PromptView {

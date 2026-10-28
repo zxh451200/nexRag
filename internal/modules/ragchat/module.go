@@ -83,6 +83,7 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 	r.POST("/ragchats/tickets/:id/resend", core.Perm("ragchat:edit"), audit("ragchat", "resend"), h.ResendTicket)
 	r.POST("/ragchats/sla/scan", core.Perm("ragchat:edit"), audit("ragchat", "sla-scan"), h.ScanSLA)
 	r.GET("/ragchats/tickets/:id/notes", core.Perm("ragchat:list"), h.ListTicketNotes)
+	r.GET("/ragchats/mention-candidates", core.Perm("ragchat:list"), h.MentionCandidates)
 	r.POST("/ragchats/tickets/:id/notes", core.Perm("ragchat:edit"), audit("ragchat", "note"), h.AddTicketNote)
 	r.DELETE("/ragchats/tickets/:id/notes/:noteId", core.Perm("ragchat:edit"), audit("ragchat", "note-delete"), h.DeleteTicketNote)
 

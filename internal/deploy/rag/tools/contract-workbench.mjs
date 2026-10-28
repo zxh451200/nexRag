@@ -78,5 +78,12 @@ await api('DELETE', '/ragchats/conversations/' + convId, undefined, token)
 const convs = await api('GET', '/ragchats/conversations?page=1&pageSize=20&keyword=' + encodeURIComponent('E2E 工作台 ' + stamp), undefined, token)
 ok('cleanup conversation', (convs.json?.data?.total ?? -1) === 0, JSON.stringify(convs.json).slice(0, 200))
 
+// 级联：会话删除后工单与其内部备注都不应残留（备注是坐席数据，孤儿行既不可见也无人清理）
+const notesAfter = await api('GET', '/ragchats/tickets/' + ticketId + '/notes', undefined, token)
+const ticketAfter = await api('GET', '/ragchats/tickets?status=processing&page=1&pageSize=100', undefined, token)
+const stillListed = (ticketAfter.json?.data?.list ?? []).some((x) => x.id === ticketId)
+ok('deleting conversation cascades tickets', [404, 200].includes(notesAfter.status) && ((notesAfter.json?.data ?? []).length === 0 || notesAfter.status === 404) && !stillListed,
+  'notesStatus=' + notesAfter.status + ' body=' + JSON.stringify(notesAfter.json).slice(0, 120) + ' listed=' + stillListed)
+
 console.log('contract-workbench: PASS=' + pass + ' FAIL=' + fail)
 process.exit(fail ? 1 : 0)

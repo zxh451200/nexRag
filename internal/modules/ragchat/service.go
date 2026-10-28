@@ -10,6 +10,7 @@ import (
 
 	"nextrag--git/core/response"
 	"nextrag--git/internal/ragllm"
+	"nextrag--git/internal/ragmention"
 	"nextrag--git/pkg/idgen"
 )
 
@@ -22,8 +23,9 @@ const (
 
 // Service 是 ragchat 的业务层：只经 gorm 参数化查询，租户隔离由 TenantModel 自动追加。
 type Service struct {
-	db     *gorm.DB
-	notify func(ctx context.Context, appID idgen.ID, question string) // 可选：转人工后尽力推送（由 Register 注入）
+	db      *gorm.DB
+	notify  func(ctx context.Context, appID idgen.ID, question string) // 可选：转人工后尽力推送（由 Register 注入）
+	mention ragmention.Notifier                                        // 可选：备注 @ 提及投递到站内消息中心（由 Register 注入）
 }
 
 // NewService 创建服务。
@@ -116,6 +118,19 @@ func (s *Service) GetConversation(ctx context.Context, id idgen.ID) (*Conversati
 func (s *Service) DeleteConversation(ctx context.Context, id idgen.ID) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("conversation_id = ?", int64(id)).Delete(&Message{}).Error; err != nil {
+			return err
+		}
+		// 工单与工单的内部备注随会话一起清掉：否则删掉会话后备注成了无人可见的孤儿行。
+		var ticketIDs []int64
+		if err := tx.Model(&Ticket{}).Where("conversation_id = ?", int64(id)).Pluck("id", &ticketIDs).Error; err != nil {
+			return err
+		}
+		if len(ticketIDs) > 0 {
+			if err := tx.Where("ticket_id IN ?", ticketIDs).Delete(&TicketNote{}).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Where("conversation_id = ?", int64(id)).Delete(&Ticket{}).Error; err != nil {
 			return err
 		}
 		return tx.Where("id = ?", int64(id)).Delete(&Conversation{}).Error
@@ -383,6 +398,9 @@ func (s *Service) AddTicketNote(ctx context.Context, ticketID, authorID idgen.ID
 		return nil, err
 	}
 	v := toTicketNoteView(&n)
+	// 备注里的 @ 提及进框架站内消息中心（顶栏铃铛 / 消息页 / SSE 都是现成的）；
+	// 尽力而为，失败只表现为 mentions=0，不影响备注本身。
+	v.Mentions = ragmention.Notify(ctx, s.db, s.mention, authorID, authorName, content, clipRunes(t.Question, 200), "/ragchat")
 	return &v, nil
 }
 

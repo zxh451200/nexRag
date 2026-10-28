@@ -355,7 +355,8 @@ defineMock([
       if (!content) return mockError(400, 'empty note')
       const row: TicketNote = {
         id: genId(), ticketId: params.id, authorId: '1890000000000000001', authorName: 'admin',
-        content, createdAt: new Date().toISOString(),
+        content, mentions: (content.match(/@[0-9A-Za-z_\u4e00-\u9fa5.+-]+/g) ?? []).length,
+        createdAt: new Date().toISOString(),
       }
       ticketNotes = [...ticketNotes, row]
       return row

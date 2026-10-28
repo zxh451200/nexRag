@@ -13,6 +13,8 @@ import (
 	"nextrag--git/internal/modules/ragops"
 	"nextrag--git/internal/ragtrace"
 	logmod "nextrag--git/modules/log"
+	"nextrag--git/modules/message"
+	"nextrag--git/modules/notice"
 	"nextrag--git/pkg/idgen"
 )
 
@@ -50,6 +52,11 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 	svc := NewService(d.DB)
 	svc.notify = func(ctx context.Context, appID idgen.ID, question string) {
 		ragops.NotifyHandoff(ctx, d.DB, d.Config, d.Log, appID, question)
+	}
+	// 备注 @ 提及复用框架站内消息中心：铃铛红点、消息页、SSE 实时提醒都已由框架实现。
+	msgSvc := message.NewService(d.DB, notice.NewService(d.DB))
+	svc.mention = func(ctx context.Context, to []idgen.ID, title, content, link string) error {
+		return msgSvc.Send(ctx, to, "business", title, content, link)
 	}
 	h := NewHandler(svc)
 	chatLimiter := middleware.RateLimit(d.Cache, d.Log, "ragchat", middleware.ByUser(), 60, time.Minute)

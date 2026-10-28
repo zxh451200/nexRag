@@ -65,9 +65,9 @@ export function WorkbenchDialog({ ticket, open, onOpenChange }: { ticket: Ticket
   const onAddNote = async () => {
     if (!ticket || !noteDraft.trim()) return
     try {
-      await addNote.mutateAsync(noteDraft.trim())
+      const res = await addNote.mutateAsync(noteDraft.trim())
       setNoteDraft('')
-      toast.success(t('ragchat.workbench.noteAdded'))
+      toast.success(res && res.mentions > 0 ? t('ragchat.workbench.noteAddedMentions', { n: res.mentions }) : t('ragchat.workbench.noteAdded'))
     } catch {
       toast.error(t('common.operateFailed'))
     }

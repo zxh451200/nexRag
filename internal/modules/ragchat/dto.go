@@ -102,6 +102,7 @@ type TicketNoteView struct {
 	AuthorID   idgen.ID  `json:"authorId"`
 	AuthorName string    `json:"authorName"`
 	Content    string    `json:"content"`
+	Mentions   int       `json:"mentions"` // 本次 @ 提及实际发出的站内通知条数
 	CreatedAt  time.Time `json:"createdAt"`
 }
 

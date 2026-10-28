@@ -230,6 +230,7 @@ export interface TicketNote {
   authorId: string
   authorName: string
   content: string
+  mentions: number
   createdAt: string
 }
 

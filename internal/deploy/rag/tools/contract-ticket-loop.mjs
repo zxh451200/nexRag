@@ -47,6 +47,7 @@ async function waitLastSend(pred, tries = 12) {
 }
 const stamp = Date.now().toString(36)
 const ackTG = '已转人工（契约话术），坐席会在这里回复你。'
+const ackClose = '本次咨询已由坐席关闭，如仍有问题欢迎再发消息。'
 const keywords = '转人工,人工客服'
 
 const login = await api('POST', '/auth/login', { type: 'password', username: 'admin', password: 'Admin@12345' })
@@ -66,8 +67,10 @@ const app = await api('POST', '/ragapps', { name: 'E2E Loop App ' + stamp, mode:
 const appId = app.json?.data?.id
 ok('kb + doc + app', !!kbId && !!docId && !!appId)
 
-async function listTickets(keyword) {
-  const r = await api('GET', '/ragchats/tickets?page=1&pageSize=50&keyword=' + encodeURIComponent(keyword), undefined, token)
+async function listTickets(keyword, channel) {
+  let u = '/ragchats/tickets?page=1&pageSize=50&keyword=' + encodeURIComponent(keyword)
+  if (channel) u += '&channel=' + encodeURIComponent(channel)
+  const r = await api('GET', u, undefined, token)
   return r.json?.data?.list ?? []
 }
 async function listFlow(id, dir) {
@@ -80,7 +83,7 @@ const tgSecret = 'tg-loop-' + stamp
 const tgForm = {
   name: 'E2E Loop TG ' + stamp, provider: 'telegram', appId: 'tg-bot', secret: '123456:BOT-TOKEN',
   token: tgSecret, enabled: true,
-  config: { apiBase: MOCK, handoffKeywords: keywords, handoffReply: ackTG },
+  config: { apiBase: MOCK, handoffKeywords: keywords, handoffReply: ackTG, closeReply: ackClose },
 }
 const tg = await api('POST', '/ragchannels', tgForm, token)
 const tgId = tg.json?.data?.id
@@ -181,6 +184,37 @@ ok('handoff-disabled channel answers normally', offR.status === 200 && typeof of
   JSON.stringify(offR.json).slice(0, 200))
 const offTk = await api('GET', '/ragchats/tickets?page=1&pageSize=50&keyword=我要转人工', undefined, token)
 ok('handoff-disabled channel created no extra ticket', (offTk.json?.data?.list ?? []).length === tickets.length, 'count=' + (offTk.json?.data?.list ?? []).length)
+
+// ⑧ 关闭工单：配置了 closeReply 的渠道回一条结束语；重复关闭不重发；未配置的渠道什么都不发
+const close1 = await api('PUT', '/ragchats/tickets/' + tk.id, { status: 'closed' }, token)
+ok('close channel ticket', close1.status === 200 && close1.json?.data?.status === 'closed', JSON.stringify(close1.json).slice(0, 160))
+const closeSend = await waitLastSend((s) => String(s.body?.text || '') === ackClose)
+ok('close reply delivered to the same chat', String(closeSend.path || '').includes('/sendMessage') && String(closeSend.body?.chat_id) === '1234567' && closeSend.body?.text === ackClose,
+  JSON.stringify(closeSend).slice(0, 240))
+const beforeRe = await lastSend()
+const close2 = await api('PUT', '/ragchats/tickets/' + tk.id, { status: 'closed' }, token)
+await sleep(400)
+const afterRe = await lastSend()
+ok('re-closing does not resend the close note', close2.status === 200 && JSON.stringify(afterRe) === JSON.stringify(beforeRe),
+  'before=' + JSON.stringify(beforeRe).slice(0, 120) + ' after=' + JSON.stringify(afterRe).slice(0, 120))
+const closeFlow = (await listFlow(tgId, 'out')).filter((m) => m.content === ackClose)
+ok('close note recorded as replied outbound flow', closeFlow.length === 1 && closeFlow[0].status === 'replied', JSON.stringify(closeFlow).slice(0, 200))
+const beforeSl = await lastSend()
+const slClose = await api('PUT', '/ragchats/tickets/' + slTk.id, { status: 'closed' }, token)
+await sleep(400)
+const afterSl = await lastSend()
+ok('channel without closeReply sends nothing when closing',
+  slClose.status === 200 && slClose.json?.data?.status === 'closed' && JSON.stringify(afterSl) === JSON.stringify(beforeSl),
+  'before=' + JSON.stringify(beforeSl).slice(0, 140) + ' after=' + JSON.stringify(afterSl).slice(0, 140))
+
+// ⑨ 工单列表按来源渠道过滤
+const tgFiltered = await listTickets('我要转人工', 'telegram')
+const webFiltered = await listTickets('我要转人工', 'web')
+const allWeb = await api('GET', '/ragchats/tickets?page=1&pageSize=50&channel=web', undefined, token)
+ok('channel filter keeps telegram tickets', tgFiltered.some((x) => x.id === tk.id), JSON.stringify(tgFiltered.map((x) => x.id)).slice(0, 120))
+ok('channel filter excludes telegram when asking web', !webFiltered.some((x) => x.id === tk.id), JSON.stringify(webFiltered.map((x) => x.id)).slice(0, 120))
+ok('web filter returns only web rows', (allWeb.json?.data?.list ?? []).every((x) => x.channel === 'web'),
+  JSON.stringify((allWeb.json?.data?.list ?? []).map((x) => x.channel)).slice(0, 160))
 
 // ⑦ 删会话级联删工单（工单是渠道建的，也要一样被清掉）
 const delConv = await api('DELETE', '/ragchats/conversations/' + tk.conversationId, undefined, token)

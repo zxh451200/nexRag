@@ -493,6 +493,29 @@ func (s *Service) saveOut(ctx context.Context, ch *Channel, externalUser, answer
 	_ = s.db.WithContext(ctx).Create(out).Error
 }
 
+// NotifyTicketClosed 工单关闭时把结束语发回来源渠道。结束语取自渠道 config 的 closeReply，
+// 没配就什么都不做——默认不替坐席说话；渠道停用或没有回推目标时同样静默跳过。
+func (s *Service) NotifyTicketClosed(ctx context.Context, channelID idgen.ID, to string) error {
+	to = strings.TrimSpace(to)
+	if to == "" {
+		return nil
+	}
+	ch, err := s.get(ctx, channelID)
+	if err != nil {
+		return err
+	}
+	text := strings.TrimSpace(channelConfig(ch.Config)["closeReply"])
+	if text == "" || !ch.Enabled {
+		return nil
+	}
+	if err := s.SendOutbound(ctx, ch, to, text); err != nil {
+		s.saveOut(ctx, ch, to, text, "", StatusFailed)
+		return err
+	}
+	s.saveOut(ctx, ch, to, text, "", StatusReplied)
+	return nil
+}
+
 // ---- 渠道外部用户（biz_rag_channel_user）----
 
 func userView(u *User) UserView {

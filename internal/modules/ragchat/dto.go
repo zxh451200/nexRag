@@ -126,6 +126,7 @@ type TicketView struct {
 // TicketQuery 是工单列表查询条件。
 type TicketQuery struct {
 	Status   string
+	Channel  string
 	Keyword  string
 	Page     int
 	PageSize int

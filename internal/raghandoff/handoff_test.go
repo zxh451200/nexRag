@@ -24,7 +24,7 @@ func TestUnavailableByDefault(t *testing.T) {
 func TestSettersRoundTrip(t *testing.T) {
 	t.Cleanup(func() {
 		mu.Lock()
-		creator, sender = nil, nil
+		creator, sender, closer = nil, nil, nil
 		mu.Unlock()
 	})
 	SetTicketCreator(func(ctx context.Context, req TicketReq) (string, error) {
@@ -51,5 +51,26 @@ func TestSettersRoundTrip(t *testing.T) {
 	}
 	if err := Send(context.Background(), idgen.ID(7), "", "hi"); err == nil {
 		t.Fatal("Send 参数缺失应把实现方的错误透出")
+	}
+}
+
+// 关闭语：没有注入实现时必须静默（关闭工单本身不应因为渠道不可用而失败）。
+func TestCloseTicketSilentWithoutCloser(t *testing.T) {
+	t.Cleanup(func() {
+		mu.Lock()
+		closer = nil
+		mu.Unlock()
+	})
+	SetTicketCloser(nil)
+	if err := CloseTicket(context.Background(), idgen.ID(1), "chat-1"); err != nil {
+		t.Fatalf("CloseTicket 未注入时应静默, got %v", err)
+	}
+	var got string
+	SetTicketCloser(func(ctx context.Context, channelID idgen.ID, to string) error {
+		got = to
+		return nil
+	})
+	if err := CloseTicket(context.Background(), idgen.ID(1), "chat-9"); err != nil || got != "chat-9" {
+		t.Fatalf("CloseTicket 注入后应转调实现: got=%q err=%v", got, err)
 	}
 }

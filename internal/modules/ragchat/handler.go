@@ -268,7 +268,7 @@ func (h *Handler) CreateTicket(c *gin.Context) {
 // ListTickets GET /ragchats/tickets
 func (h *Handler) ListTickets(c *gin.Context) {
 	page, size := response.ParsePage(c)
-	q := TicketQuery{Status: strings.TrimSpace(c.Query("status")), Keyword: strings.TrimSpace(c.Query("keyword")), Page: page, PageSize: size}
+	q := TicketQuery{Status: strings.TrimSpace(c.Query("status")), Channel: strings.TrimSpace(c.Query("channel")), Keyword: strings.TrimSpace(c.Query("keyword")), Page: page, PageSize: size}
 	list, total, err := h.svc.ListTickets(c.Request.Context(), q)
 	if err != nil {
 		response.Fail(c, err)

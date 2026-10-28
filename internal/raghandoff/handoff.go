@@ -30,12 +30,14 @@ type TicketReq struct {
 type (
 	ticketCreator func(ctx context.Context, req TicketReq) (string, error)
 	channelSender func(ctx context.Context, channelID idgen.ID, to, text string) error
+	ticketCloser  func(ctx context.Context, channelID idgen.ID, to string) error
 )
 
 var (
 	mu      sync.RWMutex
 	creator ticketCreator
 	sender  channelSender
+	closer  ticketCloser
 )
 
 // SetTicketCreator 由 ragchat 在注册路由时注入建单实现。
@@ -50,6 +52,13 @@ func SetChannelSender(fn channelSender) {
 	mu.Lock()
 	defer mu.Unlock()
 	sender = fn
+}
+
+// SetTicketCloser 由 ragchannel 注入「工单关闭时回一条结束语」的实现（是否真发由渠道配置决定）。
+func SetTicketCloser(fn ticketCloser) {
+	mu.Lock()
+	defer mu.Unlock()
+	closer = fn
 }
 
 // TicketsAvailable 报告是否有人能建转人工工单（ragchannel 据此决定是否走转人工分支）。
@@ -79,4 +88,15 @@ func Send(ctx context.Context, channelID idgen.ID, to, text string) error {
 		return ErrUnavailable
 	}
 	return fn(ctx, channelID, to, text)
+}
+
+// CloseTicket 工单关闭后通知来源渠道。没有注入实现时静默跳过（工单关闭本身不该失败）。
+func CloseTicket(ctx context.Context, channelID idgen.ID, to string) error {
+	mu.RLock()
+	fn := closer
+	mu.RUnlock()
+	if fn == nil {
+		return nil
+	}
+	return fn(ctx, channelID, to)
 }

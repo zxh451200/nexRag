@@ -310,6 +310,9 @@ func (s *Service) ListTickets(ctx context.Context, q TicketQuery) ([]TicketView,
 	if st := strings.TrimSpace(q.Status); st != "" {
 		base = base.Where("status = ?", st)
 	}
+	if ch := strings.TrimSpace(q.Channel); ch != "" {
+		base = base.Where("channel = ?", ch)
+	}
 	if kw := strings.TrimSpace(q.Keyword); kw != "" {
 		base = base.Where("question LIKE ?", likeArg(kw))
 	}
@@ -338,6 +341,7 @@ func (s *Service) UpdateTicket(ctx context.Context, id idgen.ID, f TicketUpdateF
 		}
 		return nil, err
 	}
+	wasStatus := t.Status
 	if st := strings.TrimSpace(f.Status); st != "" {
 		t.Status = st
 	}
@@ -350,6 +354,11 @@ func (s *Service) UpdateTicket(ctx context.Context, id idgen.ID, f TicketUpdateF
 	}
 	if err := s.db.WithContext(ctx).Save(&t).Error; err != nil {
 		return nil, err
+	}
+	// 首次关闭 && 工单来自可回推的渠道：把结束语发回渠道（是否真发由渠道配置决定）。
+	// best-effort：外发失败不影响关闭本身。
+	if st := strings.TrimSpace(f.Status); st == TicketClosed && wasStatus != TicketClosed && toTicketView(&t).Replyable {
+		_ = raghandoff.CloseTicket(ctx, t.ChannelID, t.ReplyTarget)
 	}
 	v := toTicketView(&t)
 	return &v, nil

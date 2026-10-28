@@ -42,6 +42,9 @@ import Markdown from './Markdown'
 
 type TabKey = 'chat' | 'prompts' | 'tickets' | 'archive'
 
+// 工单可按来源筛选：web 是站内会话转人工，其余与 ragchannel 的 provider 取值一致。
+const TICKET_CHANNELS = ['web', 'wecom', 'wechat_mp', 'dingtalk', 'feishu', 'telegram', 'slack']
+
 const TICKET_STATUS = ['open', 'processing', 'closed'] as const
 
 interface Pending {
@@ -110,6 +113,7 @@ export default function RagchatPage() {
   const [editingPrompt, setEditingPrompt] = useState<PromptTemplate | null>(null)
   const [traceFor, setTraceFor] = useState<AnswerTrace | null>(null)
   const [ticketPage, setTicketPage] = useState(1)
+  const [ticketChannel, setTicketChannel] = useState('')
   const [workbench, setWorkbench] = useState<Ticket | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -119,7 +123,7 @@ export default function RagchatPage() {
   const { data: detail, isLoading: detailLoading } = useConversationDetail(activeId)
   const { data: kbData } = useKbOptions()
   const { data: prompts } = usePrompts()
-  const { data: ticketData, isLoading: ticketLoading } = useTickets({ page: ticketPage, pageSize: 10 })
+  const { data: ticketData, isLoading: ticketLoading } = useTickets({ page: ticketPage, pageSize: 10, ...(ticketChannel ? { channel: ticketChannel } : {}) })
   const createConv = useCreateConversation()
   const removeConv = useDeleteConversation()
   const feedback = useMessageFeedback()
@@ -588,6 +592,19 @@ export default function RagchatPage() {
         </TabsContent>
 
         <TabsContent value="tickets" className="flex flex-col gap-3">
+          <div className="flex flex-row items-center gap-2">
+            <Select value={ticketChannel || 'all'} onValueChange={(v) => { setTicketChannel(v === 'all' ? '' : v); setTicketPage(1) }}>
+              <SelectTrigger className="w-full md:w-52" aria-label={t('ragchat.field.channel')}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{t('ragchat.ticketChannel.all')}</SelectItem>
+                {TICKET_CHANNELS.map((c) => (
+                  <SelectItem key={c} value={c}>{t(`ragchat.ticketChannel.${c}`)}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <DataTable
             columns={ticketColumns}
             data={tickets}

@@ -302,6 +302,8 @@ defineMock([
       let rows = tickets.slice()
       const st = String(query.status ?? '').trim()
       if (st) rows = rows.filter((t) => t.status === st)
+      const ch = String(query.channel ?? '').trim()
+      if (ch) rows = rows.filter((t) => t.channel === ch)
       const kw = String(query.keyword ?? '').trim().toLowerCase()
       if (kw) rows = rows.filter((t) => t.question.toLowerCase().includes(kw))
       rows.sort((a, b) => b.id.localeCompare(a.id))

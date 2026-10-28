@@ -626,7 +626,7 @@ export default function RagchatPage() {
               onChange: (p) => setTicketPage(p),
             }}
           />
-          <WorkbenchDialog ticket={workbench} open={!!workbench} onOpenChange={(o) => { if (!o) setWorkbench(null) }} />
+          <WorkbenchDialog ticket={workbench ? (tickets.find((x) => x.id === workbench.id) ?? workbench) : null} open={!!workbench} onOpenChange={(o) => { if (!o) setWorkbench(null) }} />
         </TabsContent>
 
         <TabsContent value="archive">

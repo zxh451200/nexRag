@@ -342,6 +342,18 @@ defineMock([
   },
   {
     method: 'POST',
+    url: '/ragchats/tickets/:id/resend',
+    handler: ({ params }) => {
+      const cur = findTicket(params.id)
+      if (!cur.replyable) return mockError(400, 'ticket has no channel reply target')
+      const at = new Date().toISOString()
+      const next: Ticket = { ...cur, delivery: { status: 'replied', at }, updatedAt: at }
+      tickets = tickets.map((t) => (t.id === cur.id ? next : t))
+      return next.delivery
+    },
+  },
+  {
+    method: 'POST',
     url: '/ragchats/tickets/:id/claim',
     handler: ({ params }) => {
       const cur = findTicket(params.id)

@@ -329,7 +329,53 @@ func (s *Service) ListTickets(ctx context.Context, q TicketQuery) ([]TicketView,
 	for i := range rows {
 		out[i] = toTicketView(&rows[i])
 	}
+	s.attachDeliveries(ctx, out)
 	return out, total, nil
+}
+
+// attachDeliveries 给可回推的工单补上「最近一次外发结果」。
+// 一次批量查询（按渠道+目标取最近一条），不在每行里单独打库。
+func (s *Service) attachDeliveries(ctx context.Context, views []TicketView) {
+	keys := make([]raghandoff.DeliveryKey, 0, len(views))
+	for _, v := range views {
+		if v.Replyable {
+			keys = append(keys, raghandoff.DeliveryKey{ChannelID: v.ChannelID, To: v.ReplyTarget})
+		}
+	}
+	if len(keys) == 0 {
+		return
+	}
+	got := raghandoff.Deliveries(ctx, keys)
+	for i := range views {
+		if !views[i].Replyable {
+			continue
+		}
+		d, ok := got[raghandoff.DeliveryKey{ChannelID: views[i].ChannelID, To: views[i].ReplyTarget}]
+		if !ok {
+			continue
+		}
+		views[i].Delivery = &TicketDeliveryView{Status: d.Status, At: d.At, Error: d.Error}
+	}
+}
+
+// ResendTicketReply 重发该工单最近一次失败的外发（只对渠道工单有效）。
+func (s *Service) ResendTicketReply(ctx context.Context, id idgen.ID) (*TicketDeliveryView, error) {
+	var t Ticket
+	if err := s.db.WithContext(ctx).First(&t, "id = ?", int64(id)).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, response.NotFound("error.not_found")
+		}
+		return nil, err
+	}
+	v := toTicketView(&t)
+	if !v.Replyable {
+		return nil, badReq("ticket has no channel reply target")
+	}
+	d, err := raghandoff.ResendDelivery(ctx, raghandoff.DeliveryKey{ChannelID: t.ChannelID, To: t.ReplyTarget})
+	if err != nil {
+		return nil, err
+	}
+	return &TicketDeliveryView{Status: d.Status, At: d.At, Error: d.Error}, nil
 }
 
 // UpdateTicket 更新工单状态 / 指派人。

@@ -29,7 +29,7 @@ export const SYNC_KINDS: SyncSourceKind[] = [
   'gitlab',
 ]
 
-/** 后端 fetchSyncItems 尚未实现拉取的 kind：前端提前提示，避免配置了却永远同步不了。 */
+/** 后端 fetchSyncItems 尚未实现拉取的 kind：目前为空（sync_fetch.go 已覆盖全部 kind）；留成列表是为了以后新增 kind 时前端先提示，而不是让人配了却永远同步不了。 */
 export const SYNC_UNSUPPORTED_KINDS: SyncSourceKind[] = []
 
 export interface SyncSourceFormDialogProps {

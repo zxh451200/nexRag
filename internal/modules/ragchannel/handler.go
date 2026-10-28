@@ -201,11 +201,11 @@ func (h *Handler) Send(c *gin.Context) {
 	}
 	to, text := strings.TrimSpace(f.To), strings.TrimSpace(f.Text)
 	sendErr := h.svc.SendOutbound(c.Request.Context(), ch, to, text)
-	status := StatusReplied
+	status, reason := StatusReplied, ""
 	if sendErr != nil {
-		status = StatusFailed
+		status, reason = StatusFailed, sendErr.Error()
 	}
-	h.svc.saveOut(c.Request.Context(), ch, to, text, "", status)
+	h.svc.saveOut(c.Request.Context(), ch, to, text, "", status, reason)
 	if sendErr != nil {
 		respond(c, nil, response.BadRequest("error.bad_request").WithMsg(sendErr.Error()))
 		return

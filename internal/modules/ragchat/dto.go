@@ -106,21 +106,30 @@ type TicketNoteView struct {
 	CreatedAt  time.Time `json:"createdAt"`
 }
 
+// TicketDeliveryView 是工单最近一次「回复回推渠道」的结果。
+// 只有渠道工单（channelId/replyTarget 有值）才有；failed 时 error 里是外发失败原因，可一键重发。
+type TicketDeliveryView struct {
+	Status string    `json:"status"`
+	At     time.Time `json:"at"`
+	Error  string    `json:"error,omitempty"`
+}
+
 // TicketView 是工单的接口表示。
 type TicketView struct {
-	ID             idgen.ID  `json:"id"`
-	ConversationID idgen.ID  `json:"conversationId"`
-	Question       string    `json:"question"`
-	Status         string    `json:"status"`
-	AssigneeID     idgen.ID  `json:"assigneeId"`
-	Channel        string    `json:"channel"`
-	Note           string    `json:"note"`
-	ChannelID      idgen.ID  `json:"channelId"`
-	ExternalUser   string    `json:"externalUser"`
-	ReplyTarget    string    `json:"replyTarget"`
-	Replyable      bool      `json:"replyable"` // 坐席回复能否原路发回渠道
-	CreatedAt      time.Time `json:"createdAt"`
-	UpdatedAt      time.Time `json:"updatedAt"`
+	ID             idgen.ID            `json:"id"`
+	ConversationID idgen.ID            `json:"conversationId"`
+	Question       string              `json:"question"`
+	Status         string              `json:"status"`
+	AssigneeID     idgen.ID            `json:"assigneeId"`
+	Channel        string              `json:"channel"`
+	Note           string              `json:"note"`
+	ChannelID      idgen.ID            `json:"channelId"`
+	ExternalUser   string              `json:"externalUser"`
+	ReplyTarget    string              `json:"replyTarget"`
+	Replyable      bool                `json:"replyable"` // 坐席回复能否原路发回渠道
+	Delivery       *TicketDeliveryView `json:"delivery,omitempty"`
+	CreatedAt      time.Time           `json:"createdAt"`
+	UpdatedAt      time.Time           `json:"updatedAt"`
 }
 
 // TicketQuery 是工单列表查询条件。

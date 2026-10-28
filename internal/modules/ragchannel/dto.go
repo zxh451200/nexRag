@@ -77,6 +77,7 @@ type MessageView struct {
 	MsgID          string    `json:"msgId"`
 	Status         string    `json:"status"`
 	Reply          string    `json:"reply"`
+	Error          string    `json:"error"`
 	CreatedAt      time.Time `json:"createdAt"`
 	UpdatedAt      time.Time `json:"updatedAt"`
 }

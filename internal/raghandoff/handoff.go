@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	"nextrag--git/pkg/idgen"
 )
@@ -27,17 +28,35 @@ type TicketReq struct {
 	MsgID        string   // 渠道侧消息 id（可空）
 }
 
+// DeliveryKey 定位一个外部会话：渠道记录 + 回推目标。
+type DeliveryKey struct {
+	ChannelID idgen.ID
+	To        string
+}
+
+// Delivery 是该会话最近一次外发的结果快照（工作台据此显示「已送达 / 发送失败 + 原因」）。
+type Delivery struct {
+	Status string // replied | failed
+	At     time.Time
+	Text   string
+	Error  string
+}
+
 type (
-	ticketCreator func(ctx context.Context, req TicketReq) (string, error)
-	channelSender func(ctx context.Context, channelID idgen.ID, to, text string) error
-	ticketCloser  func(ctx context.Context, channelID idgen.ID, to string) error
+	ticketCreator    func(ctx context.Context, req TicketReq) (string, error)
+	channelSender    func(ctx context.Context, channelID idgen.ID, to, text string) error
+	ticketCloser     func(ctx context.Context, channelID idgen.ID, to string) error
+	deliveryReader   func(ctx context.Context, keys []DeliveryKey) (map[DeliveryKey]Delivery, error)
+	deliveryResender func(ctx context.Context, key DeliveryKey) (Delivery, error)
 )
 
 var (
-	mu      sync.RWMutex
-	creator ticketCreator
-	sender  channelSender
-	closer  ticketCloser
+	mu       sync.RWMutex
+	creator  ticketCreator
+	sender   channelSender
+	closer   ticketCloser
+	reader   deliveryReader
+	resender deliveryResender
 )
 
 // SetTicketCreator 由 ragchat 在注册路由时注入建单实现。
@@ -59,6 +78,20 @@ func SetTicketCloser(fn ticketCloser) {
 	mu.Lock()
 	defer mu.Unlock()
 	closer = fn
+}
+
+// SetDeliveryReader 由 ragchannel 注入「批量查这些会话最近一次外发结果」的实现。
+func SetDeliveryReader(fn deliveryReader) {
+	mu.Lock()
+	defer mu.Unlock()
+	reader = fn
+}
+
+// SetDeliveryResender 由 ragchannel 注入「重发该会话最近一次失败外发」的实现。
+func SetDeliveryResender(fn deliveryResender) {
+	mu.Lock()
+	defer mu.Unlock()
+	resender = fn
 }
 
 // TicketsAvailable 报告是否有人能建转人工工单（ragchannel 据此决定是否走转人工分支）。
@@ -99,4 +132,30 @@ func CloseTicket(ctx context.Context, channelID idgen.ID, to string) error {
 		return nil
 	}
 	return fn(ctx, channelID, to)
+}
+
+// Deliveries 批量查这些外部会话最近一次外发的结果；未注入实现时返回空表（界面就不显示送达状态）。
+func Deliveries(ctx context.Context, keys []DeliveryKey) map[DeliveryKey]Delivery {
+	mu.RLock()
+	fn := reader
+	mu.RUnlock()
+	if fn == nil || len(keys) == 0 {
+		return map[DeliveryKey]Delivery{}
+	}
+	got, err := fn(ctx, keys)
+	if err != nil || got == nil {
+		return map[DeliveryKey]Delivery{}
+	}
+	return got
+}
+
+// ResendDelivery 重发该会话最近一次失败的外发；未注入实现时返回 ErrUnavailable。
+func ResendDelivery(ctx context.Context, key DeliveryKey) (Delivery, error) {
+	mu.RLock()
+	fn := resender
+	mu.RUnlock()
+	if fn == nil {
+		return Delivery{}, ErrUnavailable
+	}
+	return fn(ctx, key)
 }

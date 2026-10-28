@@ -60,6 +60,10 @@ func (s *Service) SendOutbound(ctx context.Context, ch *Channel, externalUser, t
 	if text == "" {
 		return errors.New("消息内容不能为空")
 	}
+	// 停用的渠道一律不发：外发、重发、管理端手动发送、工单回推都走这里，检查只放这一处。
+	if !ch.Enabled {
+		return errors.New("渠道已停用")
+	}
 	secret, err := decryptSecret(ch.Secret)
 	if err != nil {
 		return fmt.Errorf("解密渠道密钥失败: %w", err)

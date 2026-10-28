@@ -2,9 +2,11 @@
 //
 // 覆盖：① 渠道提问命中触发词 → 建 ragchat 工单（channel=provider / channelId / externalUser / replyTarget）
 //   ② 转人工时不再自动回答，只回安抚话术（渠道 config 的 handoffKeywords/handoffReply 生效）
-//   ③ 坐席 POST /ragchats/tickets/:id/reply → 回复真的发回来源渠道（Telegram sendMessage / Slack chat.postMessage）
+//   ③ 坐席 POST /ragchats/tickets/:id/reply → 回复真的发回来源渠道（Telegram sendMessage / Slack chat.postMessage），
+//      工单列表的 delivery 显示 replied
 //   ④ Slack 的回推目标是「频道 id」而不是「用户 id」（外部用户与发送目标分离，防发错地方）
-//   ⑤ 渠道停用后坐席回复仍然成功（200），只有一条 failed 出站流水，绝不发给上游
+//   ⑤ 渠道停用后坐席回复仍然成功（200），只有一条 failed 出站流水，绝不发给上游；
+//      工单列表回读 delivery=failed+原因，停用期间重发仍失败且不外发，恢复后重发成功、无失败可重发时 400
 //   ⑥ handoffEnabled=false 的渠道不建单，照常自动回答
 //   ⑦ 未命中触发词的提问不建单；删会话级联删掉渠道工单
 // 用法：NEXRAG_BASE=http://127.0.0.1:18080 NEXRAG_MOCK_URL=http://127.0.0.1:19090 node contract-ticket-loop.mjs
@@ -131,6 +133,12 @@ ok('channel ticket conversation keeps question + agent reply',
   (convDetail.json?.data?.messages ?? []).some((m) => m.role === 'user' && m.content === qHandoff) &&
   (convDetail.json?.data?.messages ?? []).some((m) => m.role === 'agent' && m.content === replyText), JSON.stringify(roles).slice(0, 200))
 
+// ③b 送达状态：工单列表里能看到最近一次外发的结果（replied + 时间）
+const tkAfterSend = (await listTickets('我要转人工', 'telegram')).find((x) => x.id === tk.id)
+ok('ticket exposes last delivery status',
+  !!tkAfterSend?.delivery && tkAfterSend.delivery.status === 'replied' && !!tkAfterSend.delivery.at && !tkAfterSend.delivery.error,
+  JSON.stringify(tkAfterSend?.delivery ?? null).slice(0, 200))
+
 // ⑤ 渠道停用：坐席回复仍成功，只是不外发
 const off = await api('PUT', '/ragchannels/' + tgId, { ...tgForm, enabled: false }, token)
 ok('disable channel', off.status === 200, JSON.stringify(off.json).slice(0, 160))
@@ -142,7 +150,35 @@ const after = await lastSend()
 ok('no outbound while channel disabled', JSON.stringify(after) === JSON.stringify(before), 'before=' + JSON.stringify(before).slice(0, 120) + ' after=' + JSON.stringify(after).slice(0, 120))
 const failFlow = (await listFlow(tgId, 'out')).filter((m) => m.content === '渠道停用时的第二条回复。')
 ok('disabled dispatch logged as failed flow', failFlow.length === 1 && failFlow[0].status === 'failed', JSON.stringify(failFlow).slice(0, 220))
+ok('failed flow carries the reason', String(failFlow[0]?.error || '').includes('停用'), JSON.stringify(failFlow[0] || null).slice(0, 220))
+
+const tkFailed = (await listTickets('我要转人工', 'telegram')).find((x) => x.id === tk.id)
+ok('ticket exposes failed delivery with reason',
+  !!tkFailed?.delivery && tkFailed.delivery.status === 'failed' && String(tkFailed.delivery.error || '').includes('停用'),
+  JSON.stringify(tkFailed?.delivery ?? null).slice(0, 220))
+
+// 渠道还没恢复时重发：仍然失败，且绝不打到上游（前后快照相等）
+const beforeResend = await lastSend()
+const resendOff = await api('POST', '/ragchats/tickets/' + tk.id + '/resend', undefined, token)
+await sleep(400)
+const afterResend = await lastSend()
+ok('resend while disabled reports failed', resendOff.status === 200 && resendOff.json?.data?.status === 'failed' && String(resendOff.json?.data?.error || '').includes('停用'),
+  JSON.stringify(resendOff.json).slice(0, 220))
+ok('resend while disabled sends nothing upstream', JSON.stringify(afterResend) === JSON.stringify(beforeResend),
+  'before=' + JSON.stringify(beforeResend).slice(0, 120) + ' after=' + JSON.stringify(afterResend).slice(0, 120))
+
 await api('PUT', '/ragchannels/' + tgId, { ...tgForm, enabled: true }, token)
+const resendOk = await api('POST', '/ragchats/tickets/' + tk.id + '/resend', undefined, token)
+ok('resend after re-enable delivers', resendOk.status === 200 && resendOk.json?.data?.status === 'replied', JSON.stringify(resendOk.json).slice(0, 220))
+const resendSend = await waitLastSend((x) => String(x.body?.text || '') === '渠道停用时的第二条回复。')
+ok('resent text reached the same chat', String(resendSend.body?.chat_id) === '1234567' && resendSend.body?.text === '渠道停用时的第二条回复。',
+  JSON.stringify(resendSend).slice(0, 220))
+const resentFlow = (await listFlow(tgId, 'out')).filter((m) => m.content === '渠道停用时的第二条回复。')
+// 两条失败（停用时的原发 + 停用期间的重发）+ 一条成功（恢复后的重发），流水按追加写，不改历史
+ok('resend appends a replied flow row', resentFlow.filter((m) => m.status === 'replied').length === 1 && resentFlow.filter((m) => m.status === 'failed').length === 2,
+  JSON.stringify(resentFlow.map((m) => m.status)).slice(0, 120))
+const resendIdle = await api('POST', '/ragchats/tickets/' + tk.id + '/resend', undefined, token)
+ok('resend with nothing failed -> 400', resendIdle.status === 400, 'status=' + resendIdle.status + ' body=' + JSON.stringify(resendIdle.json).slice(0, 160))
 
 // ④ Slack：回推目标是频道 id，不是用户 id
 const slSecret = 'slack-loop-' + stamp

@@ -47,6 +47,8 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 	// 工单回复回推渠道的能力通过接缝暴露给 ragchat（ragchat 不 import 本包，避免成环）。
 	raghandoff.SetChannelSender(svc.DispatchReply)
 	raghandoff.SetTicketCloser(svc.NotifyTicketClosed)
+	raghandoff.SetDeliveryReader(svc.DeliveryStatuses)
+	raghandoff.SetDeliveryResender(svc.ResendDelivery)
 
 	r.GET("/ragchannels", core.Perm("ragchannel:list"), h.List)
 	r.POST("/ragchannels", core.Perm("ragchannel:edit"), audit("ragchannel", "create"), h.Create)

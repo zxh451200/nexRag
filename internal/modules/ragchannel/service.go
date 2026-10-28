@@ -314,7 +314,7 @@ func (s *Service) ListMessages(ctx context.Context, q MessageQuery) ([]MessageVi
 		m := rows[i]
 		out[i] = MessageView{
 			ID: m.ID, ChannelID: m.ChannelID, ExternalUserID: m.ExternalUserID, Direction: m.Direction,
-			Content: m.Content, MsgID: m.MsgID, Status: m.Status, Reply: m.Reply,
+			Content: m.Content, MsgID: m.MsgID, Status: m.Status, Reply: m.Reply, Error: m.Error,
 			CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
 		}
 	}
@@ -383,7 +383,7 @@ func (s *Service) answer(ctx context.Context, ch *Channel, externalUser, replyTo
 
 	if ack, ok := s.tryHandoff(ctx, ch, externalUser, replyTo, content, msgID); ok {
 		_ = s.db.WithContext(ctx).Model(in).Update("status", StatusHandoff).Error
-		s.saveOut(ctx, ch, replyTo, ack, msgID, StatusReplied)
+		s.saveOut(ctx, ch, replyTo, ack, msgID, StatusReplied, "")
 		return ack, StatusReplied
 	}
 
@@ -399,11 +399,11 @@ func (s *Service) answer(ctx context.Context, ch *Channel, externalUser, replyTo
 	})
 	if err != nil {
 		_ = s.db.WithContext(ctx).Model(in).Update("status", StatusFailed).Error
-		s.saveOut(ctx, ch, replyTo, "", msgID, StatusFailed)
+		s.saveOut(ctx, ch, replyTo, "", msgID, StatusFailed, err.Error())
 		return "", StatusFailed
 	}
 	_ = s.db.WithContext(ctx).Model(in).Update("status", StatusReplied).Error
-	s.saveOut(ctx, ch, replyTo, res.Content, msgID, StatusReplied)
+	s.saveOut(ctx, ch, replyTo, res.Content, msgID, StatusReplied, "")
 	return res.Content, StatusReplied
 }
 
@@ -474,23 +474,33 @@ func (s *Service) DispatchReply(ctx context.Context, channelID idgen.ID, to, tex
 		return err
 	}
 	if !ch.Enabled {
-		s.saveOut(ctx, ch, to, text, "", StatusFailed)
+		s.saveOut(ctx, ch, to, text, "", StatusFailed, "渠道已停用")
 		return errors.New("渠道已停用")
 	}
 	if err := s.SendOutbound(ctx, ch, to, text); err != nil {
-		s.saveOut(ctx, ch, to, text, "", StatusFailed)
+		s.saveOut(ctx, ch, to, text, "", StatusFailed, err.Error())
 		return err
 	}
-	s.saveOut(ctx, ch, to, text, "", StatusReplied)
+	s.saveOut(ctx, ch, to, text, "", StatusReplied, "")
 	return nil
 }
 
-func (s *Service) saveOut(ctx context.Context, ch *Channel, externalUser, answer, msgID, status string) {
+func (s *Service) saveOut(ctx context.Context, ch *Channel, externalUser, answer, msgID, status, errMsg string) {
 	out := &Message{
 		ChannelID: ch.ID, ExternalUserID: externalUser, Direction: DirectionOut,
 		Content: answer, MsgID: msgID, Status: status, Reply: answer,
+		Error: clipRunes(errMsg, 255),
 	}
 	_ = s.db.WithContext(ctx).Create(out).Error
+}
+
+// clipRunes 按字符截断，避免多字节字符被截半、也避免撑爆列宽。
+func clipRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n])
 }
 
 // NotifyTicketClosed 工单关闭时把结束语发回来源渠道。结束语取自渠道 config 的 closeReply，
@@ -509,11 +519,104 @@ func (s *Service) NotifyTicketClosed(ctx context.Context, channelID idgen.ID, to
 		return nil
 	}
 	if err := s.SendOutbound(ctx, ch, to, text); err != nil {
-		s.saveOut(ctx, ch, to, text, "", StatusFailed)
+		s.saveOut(ctx, ch, to, text, "", StatusFailed, err.Error())
 		return err
 	}
-	s.saveOut(ctx, ch, to, text, "", StatusReplied)
+	s.saveOut(ctx, ch, to, text, "", StatusReplied, "")
 	return nil
+}
+
+// DeliveryStatuses 批量返回这些外部会话「最近一次出站」的结果，供工单列表/工作台显示送达状态。
+// 一次查询取回涉及的渠道出站流水（倒序），按 (渠道, 目标) 取第一条即可；未命中的键不会出现在结果里。
+func (s *Service) DeliveryStatuses(ctx context.Context, keys []raghandoff.DeliveryKey) (map[raghandoff.DeliveryKey]raghandoff.Delivery, error) {
+	out := make(map[raghandoff.DeliveryKey]raghandoff.Delivery, len(keys))
+	if len(keys) == 0 {
+		return out, nil
+	}
+	want := make(map[raghandoff.DeliveryKey]bool, len(keys))
+	chanIDs := make([]int64, 0, len(keys))
+	seenCh := map[int64]bool{}
+	targets := make([]string, 0, len(keys))
+	seenTo := map[string]bool{}
+	for _, k := range keys {
+		to := strings.TrimSpace(k.To)
+		if k.ChannelID == 0 || to == "" {
+			continue
+		}
+		key := raghandoff.DeliveryKey{ChannelID: k.ChannelID, To: to}
+		if want[key] {
+			continue
+		}
+		want[key] = true
+		if !seenCh[int64(k.ChannelID)] {
+			seenCh[int64(k.ChannelID)] = true
+			chanIDs = append(chanIDs, int64(k.ChannelID))
+		}
+		if !seenTo[to] {
+			seenTo[to] = true
+			targets = append(targets, to)
+		}
+	}
+	if len(chanIDs) == 0 {
+		return out, nil
+	}
+	var rows []Message
+	if err := s.db.WithContext(ctx).
+		Where("channel_id IN ? AND direction = ? AND external_user_id IN ?", chanIDs, DirectionOut, targets).
+		Order("id DESC").Limit(deliveryScanLimit).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		key := raghandoff.DeliveryKey{ChannelID: rows[i].ChannelID, To: rows[i].ExternalUserID}
+		if !want[key] {
+			continue
+		}
+		if _, ok := out[key]; ok {
+			continue // 只要最近一条
+		}
+		out[key] = raghandoff.Delivery{Status: rows[i].Status, At: rows[i].CreatedAt, Text: rows[i].Content, Error: rows[i].Error}
+	}
+	return out, nil
+}
+
+// deliveryScanLimit 是批量查送达状态时最多扫多少条出站流水（按 id 倒序，只需要每个会话的第一条）。
+const deliveryScanLimit = 500
+
+// ResendDelivery 重发该会话最近一次失败的外发（内容原样再发一次），返回新的送达状态。
+// 「重发没成功」不算接口失败：返回 failed 快照 + 原因，由界面展示；只有「没有可重发的失败」才是错误。
+func (s *Service) ResendDelivery(ctx context.Context, key raghandoff.DeliveryKey) (raghandoff.Delivery, error) {
+	to := strings.TrimSpace(key.To)
+	if key.ChannelID == 0 || to == "" {
+		return raghandoff.Delivery{}, response.BadRequest("error.bad_request").WithMsg("工单没有可回推的渠道目标")
+	}
+	ch, err := s.get(ctx, key.ChannelID)
+	if err != nil {
+		return raghandoff.Delivery{}, err
+	}
+	var last Message
+	err = s.db.WithContext(ctx).
+		Where("channel_id = ? AND external_user_id = ? AND direction = ?", int64(ch.ID), to, DirectionOut).
+		Order("id DESC").First(&last).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return raghandoff.Delivery{}, response.NotFound("error.not_found")
+	}
+	if err != nil {
+		return raghandoff.Delivery{}, err
+	}
+	if last.Status != StatusFailed {
+		return raghandoff.Delivery{}, response.BadRequest("error.bad_request").WithMsg("最近一次外发不是失败状态，无需重发")
+	}
+	text := strings.TrimSpace(last.Content)
+	now := time.Now().UTC()
+	if strings.TrimSpace(text) == "" {
+		return raghandoff.Delivery{}, response.BadRequest("error.bad_request").WithMsg("失败记录没有可重发的内容")
+	}
+	if err := s.SendOutbound(ctx, ch, to, text); err != nil {
+		s.saveOut(ctx, ch, to, text, "", StatusFailed, err.Error())
+		return raghandoff.Delivery{Status: StatusFailed, At: now, Text: text, Error: err.Error()}, nil
+	}
+	s.saveOut(ctx, ch, to, text, "", StatusReplied, "")
+	return raghandoff.Delivery{Status: StatusReplied, At: now, Text: text}, nil
 }
 
 // ---- 渠道外部用户（biz_rag_channel_user）----

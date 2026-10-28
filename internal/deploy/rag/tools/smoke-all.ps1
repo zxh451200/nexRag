@@ -1,7 +1,10 @@
 # smoke-all.ps1 —— 一键全绿冒烟：构建并拉起 nexadmin-server + mockmodel，依次跑
 #   e2e-smoke.ps1（端到端能力）、contract-with-models.ps1 -Full（对外 API 契约 20/0 + 语音 6/0）、
 #   check-pages.ps1（前端逐页就绪度静态审计），跑完自动停进程并汇总。
-#   （另含 contract-dag/archive/trigger/sync/quota/batch/app-model/ragapi-admin/acl/chat/channel-api(含企微/公众号/飞书加密回调)/ops/lifecycle/objstore/objstore-s3/maintenance/crypto/backup-enc 十八组端到端契约、check-pages 静态审计、license-audit 许可体检）
+#   另含数十组端到端契约（dag/archive/trigger/sync/quota/batch/app-model/ragapi-admin/acl/chat/channel-api/
+#   ops/lifecycle/objstore/maintenance/crypto/backup-enc/graph/office/sdk/model-vendors/channel-im/workbench/
+#   whitelabel/webhook-sign/mention/ticket-loop …）、check-pages 静态审计与 license-audit 许可体检；
+#   组数以运行末尾汇总的 `results` 为准（本注释不再写死数量，避免增删契约后过期）。
 #   三处检索出口（ragkb.Retrieve / ragpipeline.retrieveFused / ragorch knowledge-retrieval）现各自独立断言：入口分别落在 contract-lifecycle / contract-smoke / contract-dag。
 #
 # 前置：本机 MySQL（config/config.yaml 已指向）、go、pwsh7、node。无需 Docker / 无需外部大模型。

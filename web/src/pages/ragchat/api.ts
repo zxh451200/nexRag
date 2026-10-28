@@ -105,6 +105,8 @@ export interface Ticket {
   externalUser: string
   replyTarget: string
   replyable: boolean
+  /** 最近一次「回复回推渠道」的结果；站内工单没有这一项 */
+  delivery?: { status: string; at: string; error?: string } | null
   createdAt: string
   updatedAt: string
 }
@@ -214,6 +216,15 @@ export function useReplyTicket(conversationId?: string) {
       qc.invalidateQueries({ queryKey: [...KEY, 'tickets'] })
       if (conversationId) qc.invalidateQueries({ queryKey: [...KEY, 'detail', conversationId] })
     },
+  })
+}
+
+// useResendTicketReply 重发该工单最近一次失败的外发（渠道工单）。
+export function useResendTicketReply() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api.post<{ status: string; at: string; error?: string }>(`/ragchats/tickets/${id}/resend`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [...KEY, 'tickets'] }),
   })
 }
 

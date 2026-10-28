@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Send, StickyNote, Trash2, UserCheck } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { RotateCcw, Send, StickyNote, Trash2, UserCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Can } from '@/framework/auth/Can'
@@ -14,6 +14,7 @@ import {
   useConversationDetail,
   useDeleteTicketNote,
   useReplyTicket,
+  useResendTicketReply,
   useTicketNotes,
   type Ticket,
 } from './api'
@@ -33,6 +34,22 @@ export function WorkbenchDialog({ ticket, open, onOpenChange }: { ticket: Ticket
   const claim = useClaimTicket()
   const addNote = useAddTicketNote(ticketId)
   const delNote = useDeleteTicketNote(ticketId)
+  const resend = useResendTicketReply()
+  // 列表刷新后父组件会把最新工单传进来（含 delivery）；重发成功后这里也立刻更新，不必等整页刷新。
+  const [delivery, setDelivery] = useState<Ticket['delivery']>(null)
+  useEffect(() => { setDelivery(ticket?.delivery ?? null) }, [ticket])
+
+  const onResend = async () => {
+    if (!ticket) return
+    try {
+      const d = await resend.mutateAsync(ticket.id)
+      setDelivery(d)
+      if (d.status === 'failed') toast.error(t('ragchat.workbench.resendFailed'))
+      else toast.success(t('ragchat.workbench.resendOk'))
+    } catch {
+      toast.error(t('common.operateFailed'))
+    }
+  }
 
   const messages = detail?.messages ?? []
   const roleLabel = (role: string) =>
@@ -92,6 +109,23 @@ export function WorkbenchDialog({ ticket, open, onOpenChange }: { ticket: Ticket
             <div className="text-xs text-muted-foreground">{t('ragchat.workbench.channel')}: {ticket?.channel || '-'}</div>
             {ticket?.replyable ? (
               <div className="text-xs text-muted-foreground">{t('ragchat.workbench.replyBack', { target: ticket.replyTarget })}</div>
+            ) : null}
+            {delivery ? (
+              <div className={delivery.status === 'failed' ? 'mt-1 flex flex-row flex-wrap items-center gap-2 text-xs text-destructive' : 'mt-1 text-xs text-muted-foreground'}>
+                <span>
+                  {delivery.status === 'failed'
+                    ? t('ragchat.workbench.deliveryFailed', { error: delivery.error || '-' })
+                    : t('ragchat.workbench.deliveryReplied', { at: new Date(delivery.at).toLocaleString() })}
+                </span>
+                {delivery.status === 'failed' ? (
+                  <Can perm="ragchat:edit">
+                    <Button variant="outline" size="sm" className="min-h-9" disabled={resend.isPending} onClick={() => void onResend()}>
+                      <RotateCcw aria-hidden="true" />
+                      {t('ragchat.workbench.resend')}
+                    </Button>
+                  </Can>
+                ) : null}
+              </div>
             ) : null}
           </div>
           <Can perm="ragchat:edit">

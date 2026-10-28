@@ -353,6 +353,16 @@ func (h *Handler) AddTicketNote(c *gin.Context) {
 	respond(c, v, err)
 }
 
+// ResendTicket POST /ragchats/tickets/:id/resend —— 重发该工单最近一次失败的外发（渠道工单）。
+func (h *Handler) ResendTicket(c *gin.Context) {
+	id, ok := paramID(c)
+	if !ok {
+		return
+	}
+	v, err := h.svc.ResendTicketReply(c.Request.Context(), id)
+	respond(c, v, err)
+}
+
 // DeleteTicketNote DELETE /ragchats/tickets/:id/notes/:noteId —— 删除一条内部备注。
 func (h *Handler) DeleteTicketNote(c *gin.Context) {
 	nid, err := idgen.Parse(c.Param("noteId"))

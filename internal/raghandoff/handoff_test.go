@@ -24,7 +24,7 @@ func TestUnavailableByDefault(t *testing.T) {
 func TestSettersRoundTrip(t *testing.T) {
 	t.Cleanup(func() {
 		mu.Lock()
-		creator, sender, closer = nil, nil, nil
+		creator, sender, closer, reader, resender = nil, nil, nil, nil, nil
 		mu.Unlock()
 	})
 	SetTicketCreator(func(ctx context.Context, req TicketReq) (string, error) {
@@ -51,6 +51,39 @@ func TestSettersRoundTrip(t *testing.T) {
 	}
 	if err := Send(context.Background(), idgen.ID(7), "", "hi"); err == nil {
 		t.Fatal("Send 参数缺失应把实现方的错误透出")
+	}
+}
+
+// 送达状态与重发：未注入实现时查询返回空表、重发返回 ErrUnavailable。
+func TestDeliveryWithoutImpl(t *testing.T) {
+	t.Cleanup(func() {
+		mu.Lock()
+		reader, resender = nil, nil
+		mu.Unlock()
+	})
+	SetDeliveryReader(nil)
+	SetDeliveryResender(nil)
+	key := DeliveryKey{ChannelID: idgen.ID(9), To: "chat-1"}
+	if got := Deliveries(context.Background(), []DeliveryKey{key}); len(got) != 0 {
+		t.Fatalf("未注入时 Deliveries 应为空表, got %v", got)
+	}
+	if _, err := ResendDelivery(context.Background(), key); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("未注入时 ResendDelivery 应返回 ErrUnavailable, got %v", err)
+	}
+
+	SetDeliveryReader(func(ctx context.Context, keys []DeliveryKey) (map[DeliveryKey]Delivery, error) {
+		return map[DeliveryKey]Delivery{keys[0]: {Status: "failed", Error: "渠道已停用"}}, nil
+	})
+	got := Deliveries(context.Background(), []DeliveryKey{key})
+	if got[key].Status != "failed" || got[key].Error != "渠道已停用" {
+		t.Fatalf("Deliveries 透传不符: %+v", got[key])
+	}
+	SetDeliveryResender(func(ctx context.Context, k DeliveryKey) (Delivery, error) {
+		return Delivery{Status: "replied", Text: "hi"}, nil
+	})
+	d, err := ResendDelivery(context.Background(), key)
+	if err != nil || d.Status != "replied" || d.Text != "hi" {
+		t.Fatalf("ResendDelivery = %+v/%v", d, err)
 	}
 }
 

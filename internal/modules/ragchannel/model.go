@@ -78,6 +78,7 @@ type User struct {
 func (User) TableName() string { return "biz_rag_channel_user" }
 
 // Message 对应表 biz_rag_channel_message：进出站消息流水。
+// Error 只在出站失败时有值，记下发不出去的原因（渠道停用、token 失效、上游报错等）。
 type Message struct {
 	database.TenantModel
 	ChannelID      idgen.ID `gorm:"column:channel_id"`
@@ -87,6 +88,7 @@ type Message struct {
 	MsgID          string   `gorm:"column:msg_id"`
 	Status         string   `gorm:"column:status"`
 	Reply          string   `gorm:"column:reply"`
+	Error          string   `gorm:"column:error"`
 }
 
 // TableName 指定表名。

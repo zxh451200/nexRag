@@ -70,7 +70,7 @@ func TestSendOutboundWecomUsesTokenCache(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	ch := &Channel{Provider: ProviderWecom, AppID: "corp", AgentID: "1001", Secret: "sec", Config: `{"apiBase":"` + srv.URL + `"}`}
+	ch := &Channel{Enabled: true, Provider: ProviderWecom, AppID: "corp", AgentID: "1001", Secret: "sec", Config: `{"apiBase":"` + srv.URL + `"}`}
 	svc := NewService(nil, newMemCache(t))
 	ctx := context.Background()
 
@@ -101,10 +101,10 @@ func TestSendOutboundWecomUsesTokenCache(t *testing.T) {
 func TestSendOutboundErrors(t *testing.T) {
 	svc := NewService(nil, newMemCache(t))
 	ctx := context.Background()
-	if err := svc.SendOutbound(ctx, &Channel{Provider: ProviderWecom}, "u", "t"); err == nil {
+	if err := svc.SendOutbound(ctx, &Channel{Enabled: true, Provider: ProviderWecom}, "u", "t"); err == nil {
 		t.Fatal("缺少 appId/secret 应报错")
 	}
-	if err := svc.SendOutbound(ctx, &Channel{Provider: ProviderFeishu, AppID: "a", Secret: "s"}, "", "t"); err == nil {
+	if err := svc.SendOutbound(ctx, &Channel{Enabled: true, Provider: ProviderFeishu, AppID: "a", Secret: "s"}, "", "t"); err == nil {
 		t.Fatal("空目标应报错")
 	}
 }
@@ -131,7 +131,7 @@ func TestReplyOutboundFeishu(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	ch := &Channel{Provider: ProviderFeishu, AppID: "cli_a", Secret: "s", Config: `{"apiBase":"` + srv.URL + `"}`}
+	ch := &Channel{Enabled: true, Provider: ProviderFeishu, AppID: "cli_a", Secret: "s", Config: `{"apiBase":"` + srv.URL + `"}`}
 	svc := NewService(nil, newMemCache(t))
 	if err := svc.ReplyOutbound(context.Background(), ch, "om_1", "飞书回答文本"); err != nil {
 		t.Fatalf("reply: %v", err)
@@ -164,7 +164,7 @@ func TestReplyOutboundFeishu(t *testing.T) {
 		_, _ = w.Write([]byte(`{"code":0,"tenant_access_token":"FT-1"}`))
 	}))
 	defer srvBad.Close()
-	chBad := &Channel{Provider: ProviderFeishu, AppID: "cli_a", Secret: "s", Config: `{"apiBase":"` + srvBad.URL + `"}`}
+	chBad := &Channel{Enabled: true, Provider: ProviderFeishu, AppID: "cli_a", Secret: "s", Config: `{"apiBase":"` + srvBad.URL + `"}`}
 	if err := svc.ReplyOutbound(context.Background(), chBad, "om_2", "x"); err == nil {
 		t.Fatal("上游非 0 code 应报错")
 	}
@@ -173,13 +173,29 @@ func TestReplyOutboundFeishu(t *testing.T) {
 func TestReplyOutboundErrors(t *testing.T) {
 	svc := NewService(nil, newMemCache(t))
 	ctx := context.Background()
-	if err := svc.ReplyOutbound(ctx, &Channel{Provider: ProviderWecom, AppID: "a", Secret: "s"}, "m", "t"); err == nil {
+	if err := svc.ReplyOutbound(ctx, &Channel{Enabled: true, Provider: ProviderWecom, AppID: "a", Secret: "s"}, "m", "t"); err == nil {
 		t.Fatal("非飞书 provider 应报错")
 	}
-	if err := svc.ReplyOutbound(ctx, &Channel{Provider: ProviderFeishu, AppID: "a", Secret: "s"}, "", "t"); err == nil {
+	if err := svc.ReplyOutbound(ctx, &Channel{Enabled: true, Provider: ProviderFeishu, AppID: "a", Secret: "s"}, "", "t"); err == nil {
 		t.Fatal("空 message_id 应报错")
 	}
-	if err := svc.ReplyOutbound(ctx, &Channel{Provider: ProviderFeishu}, "m", "t"); err == nil {
+	if err := svc.ReplyOutbound(ctx, &Channel{Enabled: true, Provider: ProviderFeishu}, "m", "t"); err == nil {
 		t.Fatal("缺凭据应报错")
+	}
+}
+
+// 停用的渠道一律不外发：这是外发/重发/管理端发送/工单回推的公共闸口。
+func TestSendOutboundRefusesDisabledChannel(t *testing.T) {
+	called := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true }))
+	defer srv.Close()
+	svc := NewService(nil, newMemCache(t))
+	ch := &Channel{Provider: ProviderTelegram, Secret: "123:abc", Enabled: false, Config: `{"apiBase":"` + srv.URL + `"}`}
+	err := svc.SendOutbound(context.Background(), ch, "chat-1", "hi")
+	if err == nil || !strings.Contains(err.Error(), "停用") {
+		t.Fatalf("停用渠道应拒绝外发, got %v", err)
+	}
+	if called {
+		t.Fatal("停用渠道不应打到上游")
 	}
 }

@@ -26,7 +26,7 @@ func TestSendOutboundTelegram(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	ch := &Channel{Provider: ProviderTelegram, Secret: "123456:BOT-TOKEN", Config: `{"apiBase":"` + srv.URL + `"}`}
+	ch := &Channel{Enabled: true, Provider: ProviderTelegram, Secret: "123456:BOT-TOKEN", Config: `{"apiBase":"` + srv.URL + `"}`}
 	svc := NewService(nil, newMemCache(t))
 	if err := svc.SendOutbound(context.Background(), ch, "42", "hello"); err != nil {
 		t.Fatalf("telegram send: %v", err)
@@ -48,7 +48,7 @@ func TestSendOutboundTelegram(t *testing.T) {
 		_, _ = w.Write([]byte(`{"ok":false,"description":"chat not found"}`))
 	}))
 	defer srv2.Close()
-	ch2 := &Channel{Provider: ProviderTelegram, Secret: "t", Config: `{"apiBase":"` + srv2.URL + `"}`}
+	ch2 := &Channel{Enabled: true, Provider: ProviderTelegram, Secret: "t", Config: `{"apiBase":"` + srv2.URL + `"}`}
 	if err := svc.SendOutbound(context.Background(), ch2, "1", "x"); err == nil || !strings.Contains(err.Error(), "chat not found") {
 		t.Fatalf("telegram ok=false 应报错，得到 %v", err)
 	}
@@ -65,7 +65,7 @@ func TestSendOutboundSlack(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	ch := &Channel{Provider: ProviderSlack, Secret: "xoxb-1", Config: `{"apiBase":"` + srv.URL + `"}`}
+	ch := &Channel{Enabled: true, Provider: ProviderSlack, Secret: "xoxb-1", Config: `{"apiBase":"` + srv.URL + `"}`}
 	svc := NewService(nil, newMemCache(t))
 	if err := svc.SendOutbound(context.Background(), ch, "C123", "hi slack"); err != nil {
 		t.Fatalf("slack send: %v", err)
@@ -86,10 +86,10 @@ func TestSendOutboundSlack(t *testing.T) {
 func TestSendOutboundVendorMissingSecret(t *testing.T) {
 	svc := NewService(nil, newMemCache(t))
 	ctx := context.Background()
-	if err := svc.SendOutbound(ctx, &Channel{Provider: ProviderTelegram}, "1", "t"); err == nil {
+	if err := svc.SendOutbound(ctx, &Channel{Enabled: true, Provider: ProviderTelegram}, "1", "t"); err == nil {
 		t.Fatal("telegram 缺 bot token 应报错")
 	}
-	if err := svc.SendOutbound(ctx, &Channel{Provider: ProviderSlack}, "1", "t"); err == nil {
+	if err := svc.SendOutbound(ctx, &Channel{Enabled: true, Provider: ProviderSlack}, "1", "t"); err == nil {
 		t.Fatal("slack 缺 bot token 应报错")
 	}
 }

@@ -17,39 +17,56 @@ func publicHTML(app *App) string {
 	if greeting == "" {
 		greeting = "您好，请问有什么可以帮您？"
 	}
+	brand := normalizeBrandColor(app.BrandColor)
+	if brand == "" {
+		brand = "#2563eb"
+	}
+	logo := strings.TrimSpace(app.BrandLogoURL)
 	cfg, _ := json.Marshal(map[string]string{"greeting": greeting, "title": strings.TrimSpace(app.Name)})
-	page := htmlHead(title) + "<body>" + htmlBody(title) + htmlScript(string(cfg)) + "</body></html>"
+	page := htmlHead(title, brand) + "<body>" + htmlBody(title, logo, app.HideBranding) + htmlScript(string(cfg)) + "</body></html>"
 	return page
 }
 
-func htmlHead(title string) string {
+func htmlHead(title, brand string) string {
 	return "<!doctype html>\n<html lang=\"zh-CN\">\n<head>\n" +
 		"<meta charset=\"utf-8\">\n" +
 		"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n" +
 		"<title>" + title + "</title>\n" +
 		"<style>" +
+		":root{--brand:" + brand + "}" +
 		"*{box-sizing:border-box}html,body{height:100%}body{margin:0;font:14px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;background:#f6f7f9;color:#1f2329;display:flex;flex-direction:column}" +
-		"header{padding:14px 16px;background:#fff;border-bottom:1px solid #e5e7eb;font-weight:600}" +
+		"header{padding:14px 16px;background:#fff;border-bottom:1px solid #e5e7eb;font-weight:600;display:flex;align-items:center;gap:8px}" +
+		"header img{height:24px;width:24px;object-fit:contain;border-radius:4px}" +
 		"#msgs{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px}" +
 		".m{max-width:82%;padding:10px 12px;border-radius:12px;white-space:pre-wrap;word-break:break-word}" +
-		".user{align-self:flex-end;background:#2563eb;color:#fff;border-bottom-right-radius:4px}" +
+		".user{align-self:flex-end;background:var(--brand);color:#fff;border-bottom-right-radius:4px}" +
 		".ai{align-self:flex-start;background:#fff;border:1px solid #e5e7eb;border-bottom-left-radius:4px}" +
 		".cite{margin-top:8px;padding-top:8px;border-top:1px dashed #e5e7eb;font-size:12px;color:#6b7280}" +
 		".cite b{color:#374151}" +
 		"form{display:flex;gap:8px;padding:12px 16px;background:#fff;border-top:1px solid #e5e7eb}" +
 		"textarea{flex:1;resize:none;min-height:44px;max-height:120px;padding:10px 12px;border:1px solid #d1d5db;border-radius:10px;font:inherit}" +
-		"button{min-width:64px;min-height:44px;padding:0 16px;border:0;border-radius:10px;background:#2563eb;color:#fff;font:inherit;cursor:pointer}" +
+		"button{min-width:64px;min-height:44px;padding:0 16px;border:0;border-radius:10px;background:var(--brand);color:#fff;font:inherit;cursor:pointer}" +
 		"button[disabled]{opacity:.5;cursor:not-allowed}" +
+		".brandby{padding:6px 16px;text-align:center;font-size:11px;color:#9ca3af;background:#f6f7f9}" +
 		"</style>\n</head>\n"
 }
 
-func htmlBody(title string) string {
-	return "<header>" + title + "</header>\n" +
+func htmlBody(title, logo string, hideBranding bool) string {
+	header := "<header>"
+	if logo != "" {
+		header += "<img src=\"" + html.EscapeString(logo) + "\" alt=\"\">"
+	}
+	header += title + "</header>\n"
+	foot := ""
+	if !hideBranding {
+		foot = "<footer class=\"brandby\">由 nexRAG 提供</footer>\n"
+	}
+	return header +
 		"<main id=\"msgs\"></main>\n" +
 		"<form id=\"ask\">\n" +
 		"<textarea id=\"q\" rows=\"1\" placeholder=\"输入你的问题…\" aria-label=\"问题\"></textarea>\n" +
 		"<button id=\"send\" type=\"submit\">发送</button>\n" +
-		"</form>\n"
+		"</form>\n" + foot
 }
 
 func htmlScript(cfgJSON string) string {
@@ -134,10 +151,13 @@ func widgetJS() string {
   base = base.replace(/\/+$/, '');
   var title = s.getAttribute('data-title') || 'AI 助手';
   var left = s.getAttribute('data-position') === 'left';
+  var brand = (s.getAttribute('data-brand-color') || '').trim();
+  if(brand && brand.charAt(0) !== '#'){ brand = '#' + brand; }
+  if(!/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(brand)){ brand = '#2563eb'; }
   if(window.__nexragWidget){ return; }
   window.__nexragWidget = true;
   var style = document.createElement('style');
-  style.textContent = '#nexrag-fab{position:fixed;inset-inline-' + (left ? 'start' : 'end') + ':20px;inset-block-end:20px;width:56px;height:56px;border-radius:50%;border:0;background:#2563eb;color:#fff;font-size:22px;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.25);z-index:2147483647}#nexrag-box{position:fixed;inset-inline-' + (left ? 'start' : 'end') + ':20px;inset-block-end:88px;width:380px;max-width:calc(100vw - 40px);height:560px;max-height:calc(100vh - 120px);border:1px solid #e5e7eb;border-radius:14px;overflow:hidden;box-shadow:0 12px 40px rgba(0,0,0,.28);background:#fff;display:none;z-index:2147483647}#nexrag-box iframe{width:100%;height:100%;border:0}@media(max-width:640px){#nexrag-box{inset-inline-start:12px;inset-inline-end:12px;width:auto;height:70vh;max-height:none}}';
+  style.textContent = '#nexrag-fab{position:fixed;inset-inline-' + (left ? 'start' : 'end') + ':20px;inset-block-end:20px;width:56px;height:56px;border-radius:50%;border:0;background:' + brand + ';color:#fff;font-size:22px;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.25);z-index:2147483647}#nexrag-box{position:fixed;inset-inline-' + (left ? 'start' : 'end') + ':20px;inset-block-end:88px;width:380px;max-width:calc(100vw - 40px);height:560px;max-height:calc(100vh - 120px);border:1px solid #e5e7eb;border-radius:14px;overflow:hidden;box-shadow:0 12px 40px rgba(0,0,0,.28);background:#fff;display:none;z-index:2147483647}#nexrag-box iframe{width:100%;height:100%;border:0}@media(max-width:640px){#nexrag-box{inset-inline-start:12px;inset-inline-end:12px;width:auto;height:70vh;max-height:none}}';
   document.head.appendChild(style);
   var box = document.createElement('div'); box.id = 'nexrag-box';
   var frame = document.createElement('iframe'); frame.src = base + '/ragapps/public/' + encodeURIComponent(token); frame.setAttribute('title', title); box.appendChild(frame);

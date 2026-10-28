@@ -13,6 +13,9 @@ export interface Ragapp {
   topk: number
   workflowId: string
   greeting: string
+  brandColor: string
+  brandLogoUrl: string
+  hideBranding: boolean
   enabled: boolean
   createdAt: string
   updatedAt: string
@@ -28,6 +31,9 @@ export interface RagappForm {
   topk: number
   workflowId: string
   greeting: string
+  brandColor: string
+  brandLogoUrl: string
+  hideBranding: boolean
   enabled: boolean
 }
 

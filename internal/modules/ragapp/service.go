@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"gorm.io/gorm"
@@ -36,7 +37,8 @@ func toView(m *App) View {
 	return View{
 		ID: m.ID, Name: m.Name, Description: m.Description, Mode: m.Mode, KBIDs: parseKBIDs(m.KBIDs),
 		SystemPrompt: m.SystemPrompt, Model: m.Model, TopK: m.TopK, WorkflowID: m.WorkflowID,
-		Greeting: m.Greeting, Enabled: m.Enabled, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
+		Greeting: m.Greeting, BrandColor: m.BrandColor, BrandLogoURL: m.BrandLogoURL, HideBranding: m.HideBranding,
+		Enabled: m.Enabled, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
 	}
 }
 
@@ -99,6 +101,9 @@ func (s *Service) Save(ctx context.Context, id idgen.ID, f Form) (*View, error) 
 	m.TopK = f.TopK
 	m.WorkflowID = f.WorkflowID
 	m.Greeting = f.Greeting
+	m.BrandColor = normalizeBrandColor(f.BrandColor)
+	m.BrandLogoURL = strings.TrimSpace(f.BrandLogoURL)
+	m.HideBranding = f.HideBranding
 	m.Enabled = f.Enabled
 	db := s.db.WithContext(ctx)
 	if id == 0 {
@@ -530,4 +535,22 @@ func (s *Service) askPublic(ctx context.Context, token, question string, onDelta
 	refused := ans.Mode == ragpipeline.ModeNoEvidence
 	s.recordAB(tctx, ab.TestID, ab.Variant, len([]rune(ans.Content)), len(ans.Citations), refused)
 	return &AskResult{Answer: content, Citations: ans.Citations, AILabel: label, Mode: ans.Mode, Variant: ab.Variant}, nil
+}
+
+// brandColorRe 只接受 #rgb / #rrggbb 十六进制色值，避免把任意字符串注入到 CSS。
+var brandColorRe = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$`)
+
+// normalizeBrandColor 规整品牌色：非法或缺失返回空串（前端用默认色）。
+func normalizeBrandColor(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	if !strings.HasPrefix(s, "#") {
+		s = "#" + s
+	}
+	if brandColorRe.MatchString(s) {
+		return strings.ToLower(s)
+	}
+	return ""
 }

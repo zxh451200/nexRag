@@ -19,6 +19,9 @@ type View struct {
 	TopK         int        `json:"topk"`
 	WorkflowID   idgen.ID   `json:"workflowId"`
 	Greeting     string     `json:"greeting"`
+	BrandColor   string     `json:"brandColor"`
+	BrandLogoURL string     `json:"brandLogoUrl"`
+	HideBranding bool       `json:"hideBranding"`
 	Enabled      bool       `json:"enabled"`
 	CreatedAt    time.Time  `json:"createdAt"`
 	UpdatedAt    time.Time  `json:"updatedAt"`
@@ -35,6 +38,9 @@ type Form struct {
 	TopK         int        `json:"topk" binding:"gte=0,lte=50"`
 	WorkflowID   idgen.ID   `json:"workflowId"`
 	Greeting     string     `json:"greeting"`
+	BrandColor   string     `json:"brandColor" binding:"max=16"`
+	BrandLogoURL string     `json:"brandLogoUrl" binding:"max=512"`
+	HideBranding bool       `json:"hideBranding"`
 	Enabled      bool       `json:"enabled"`
 }
 

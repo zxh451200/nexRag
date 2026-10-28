@@ -45,6 +45,9 @@ type App struct {
 	TopK         int      `gorm:"column:topk"`
 	WorkflowID   idgen.ID `gorm:"column:workflow_id"`
 	Greeting     string   `gorm:"column:greeting"`
+	BrandColor   string   `gorm:"column:brand_color"`
+	BrandLogoURL string   `gorm:"column:brand_logo_url"`
+	HideBranding bool     `gorm:"column:hide_branding"`
 	Enabled      bool     `gorm:"column:enabled"`
 }
 

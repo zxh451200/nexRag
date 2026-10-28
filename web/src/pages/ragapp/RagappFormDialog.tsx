@@ -11,7 +11,7 @@ import { Checkbox } from '@/framework/ui/checkbox'
 import { Input } from '@/framework/ui/input'
 import { Switch } from '@/framework/ui/switch'
 import { Textarea } from '@/framework/ui/textarea'
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/framework/ui/form'
+import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from '@/framework/ui/form'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/framework/ui/select'
 import { useKbList } from '@/pages/ragkb/api'
 import { useSaveRagapp, type Ragapp, type RagappForm } from './api'
@@ -31,6 +31,9 @@ interface FormValues {
   model: string
   topk: string
   greeting: string
+  brandColor: string
+  brandLogoUrl: string
+  hideBranding: boolean
   enabled: boolean
 }
 
@@ -43,6 +46,9 @@ const empty: FormValues = {
   model: '',
   topk: '5',
   greeting: '',
+  brandColor: '',
+  brandLogoUrl: '',
+  hideBranding: false,
   enabled: true,
 }
 
@@ -56,6 +62,9 @@ function toValues(r: Ragapp): FormValues {
     model: r.model,
     topk: r.topk ? String(r.topk) : '',
     greeting: r.greeting,
+    brandColor: r.brandColor ?? '',
+    brandLogoUrl: r.brandLogoUrl ?? '',
+    hideBranding: !!r.hideBranding,
     enabled: r.enabled,
   }
 }
@@ -72,6 +81,9 @@ function toBody(v: FormValues): RagappForm {
     topk: Number.isFinite(n) ? n : 0,
     workflowId: '0',
     greeting: v.greeting,
+    brandColor: v.brandColor.trim(),
+    brandLogoUrl: v.brandLogoUrl.trim(),
+    hideBranding: v.hideBranding,
     enabled: v.enabled,
   }
 }
@@ -223,6 +235,46 @@ export function RagappFormDialog({ open, onOpenChange, editing }: RagappFormDial
                     <Input {...field} value={field.value as string} />
                   </FormControl>
                   <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="brandColor"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('ragapp.field.brandColor')}</FormLabel>
+                  <FormControl>
+                    <Input type="text" placeholder="#2563eb" {...field} value={field.value as string} />
+                  </FormControl>
+                  <FormDescription>{t('ragapp.field.brandColorHint')}</FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="brandLogoUrl"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('ragapp.field.brandLogoUrl')}</FormLabel>
+                  <FormControl>
+                    <Input type="text" placeholder="https://…/logo.png" {...field} value={field.value as string} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <Controller
+              control={form.control}
+              name="hideBranding"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('ragapp.field.hideBranding')}</FormLabel>
+                  <FormControl>
+                    <Switch checked={field.value} onCheckedChange={field.onChange} />
+                  </FormControl>
+                  <FormDescription>{t('ragapp.field.hideBrandingHint')}</FormDescription>
                 </FormItem>
               )}
             />

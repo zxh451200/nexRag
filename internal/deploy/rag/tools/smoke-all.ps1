@@ -232,6 +232,10 @@ try {
     $env:NEXRAG_BASE = $Base
     node (Join-Path $PSScriptRoot "contract-workbench.mjs")
     $script:results += [pscustomobject]@{ Name = "contract-workbench"; Exit = $LASTEXITCODE }
+    Write-Host "`n=== 4ap. contract-whitelabel.mjs（应用级白标：品牌色 / logo / 隐藏署名）===" -ForegroundColor Cyan
+    $env:NEXRAG_BASE = $Base
+    node (Join-Path $PSScriptRoot "contract-whitelabel.mjs")
+    $script:results += [pscustomobject]@{ Name = "contract-whitelabel"; Exit = $LASTEXITCODE }
     if ($env:NEXRAG_OBJSTORE_KIND -eq "s3") {
       Write-Host "`n=== 4ab. contract-objstore-s3-backup.mjs（S3 备份落盘 + ListObjectsV2 + 恢复预检）===" -ForegroundColor Cyan
       node (Join-Path $PSScriptRoot "contract-objstore-s3-backup.mjs")

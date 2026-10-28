@@ -324,6 +324,45 @@ func (h *Handler) ClaimTicket(c *gin.Context) {
 	respond(c, v, err)
 }
 
+// ListTicketNotes GET /ragchats/tickets/:id/notes —— 工单内部备注列表。
+func (h *Handler) ListTicketNotes(c *gin.Context) {
+	id, ok := paramID(c)
+	if !ok {
+		return
+	}
+	list, err := h.svc.ListTicketNotes(c.Request.Context(), id)
+	respond(c, list, err)
+}
+
+// AddTicketNote POST /ragchats/tickets/:id/notes —— 新增一条内部备注（作者取当前坐席）。
+func (h *Handler) AddTicketNote(c *gin.Context) {
+	id, ok := paramID(c)
+	if !ok {
+		return
+	}
+	var f TicketNoteForm
+	if !response.BindJSON(c, &f) {
+		return
+	}
+	var uid idgen.ID
+	var uname string
+	if cl := auth.ClaimsFrom(c); cl != nil {
+		uid, uname = cl.UserID, cl.Username
+	}
+	v, err := h.svc.AddTicketNote(c.Request.Context(), id, uid, uname, f.Content)
+	respond(c, v, err)
+}
+
+// DeleteTicketNote DELETE /ragchats/tickets/:id/notes/:noteId —— 删除一条内部备注。
+func (h *Handler) DeleteTicketNote(c *gin.Context) {
+	nid, err := idgen.Parse(c.Param("noteId"))
+	if err != nil || nid == 0 {
+		response.Fail(c, response.BadRequest("error.bad_request"))
+		return
+	}
+	respond(c, nil, h.svc.DeleteTicketNote(c.Request.Context(), nid))
+}
+
 // ---------- 提示词模板 ----------
 
 // ListPrompts GET /ragchats/prompts

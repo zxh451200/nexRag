@@ -356,6 +356,61 @@ func (s *Service) ClaimTicket(ctx context.Context, id, assigneeID idgen.ID) (*Ti
 	return &v, nil
 }
 
+// ---------- 工单内部备注 / 坐席协作 ----------
+
+func toTicketNoteView(m *TicketNote) TicketNoteView {
+	return TicketNoteView{
+		ID: m.ID, TicketID: m.TicketID, AuthorID: m.AuthorID, AuthorName: m.AuthorName,
+		Content: m.Content, CreatedAt: m.CreatedAt,
+	}
+}
+
+// AddTicketNote 给工单加一条内部备注（终端用户不可见）。
+func (s *Service) AddTicketNote(ctx context.Context, ticketID, authorID idgen.ID, authorName, content string) (*TicketNoteView, error) {
+	content = strings.TrimSpace(content)
+	if content == "" {
+		return nil, badReq("empty note")
+	}
+	var t Ticket
+	if err := s.db.WithContext(ctx).First(&t, "id = ?", int64(ticketID)).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, response.NotFound("error.not_found")
+		}
+		return nil, err
+	}
+	n := TicketNote{TicketID: ticketID, AuthorID: authorID, AuthorName: strings.TrimSpace(authorName), Content: content}
+	if err := s.db.WithContext(ctx).Create(&n).Error; err != nil {
+		return nil, err
+	}
+	v := toTicketNoteView(&n)
+	return &v, nil
+}
+
+// ListTicketNotes 返回工单的内部备注（时间正序）。
+func (s *Service) ListTicketNotes(ctx context.Context, ticketID idgen.ID) ([]TicketNoteView, error) {
+	var rows []TicketNote
+	if err := s.db.WithContext(ctx).Where("ticket_id = ?", int64(ticketID)).Order("id ASC").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]TicketNoteView, len(rows))
+	for i := range rows {
+		out[i] = toTicketNoteView(&rows[i])
+	}
+	return out, nil
+}
+
+// DeleteTicketNote 删除一条内部备注（按 id，租户隔离由插件保证）。
+func (s *Service) DeleteTicketNote(ctx context.Context, id idgen.ID) error {
+	res := s.db.WithContext(ctx).Where("id = ?", int64(id)).Delete(&TicketNote{})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return response.NotFound("error.not_found")
+	}
+	return nil
+}
+
 func toPromptView(m *PromptTemplate) PromptView {
 	return PromptView{
 		ID: m.ID, Name: m.Name, Scene: m.Scene, SystemPrompt: m.SystemPrompt,

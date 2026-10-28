@@ -90,6 +90,21 @@ type TicketReplyForm struct {
 	Content string `json:"content" binding:"required,max=4000"`
 }
 
+// TicketNoteForm 是新增内部备注的请求体。
+type TicketNoteForm struct {
+	Content string `json:"content" binding:"required,max=2000"`
+}
+
+// TicketNoteView 是内部备注的接口表示。
+type TicketNoteView struct {
+	ID         idgen.ID  `json:"id"`
+	TicketID   idgen.ID  `json:"ticketId"`
+	AuthorID   idgen.ID  `json:"authorId"`
+	AuthorName string    `json:"authorName"`
+	Content    string    `json:"content"`
+	CreatedAt  time.Time `json:"createdAt"`
+}
+
 // TicketView 是工单的接口表示。
 type TicketView struct {
 	ID             idgen.ID  `json:"id"`

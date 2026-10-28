@@ -1,22 +1,38 @@
 import { useState } from 'react'
-import { Send, UserCheck } from 'lucide-react'
+import { Send, StickyNote, Trash2, UserCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Can } from '@/framework/auth/Can'
+import { useConfirm } from '@/framework/components/ConfirmDialog'
 import { ResponsiveDialog } from '@/framework/components/ResponsiveDialog'
 import { Badge } from '@/framework/ui/badge'
 import { Button } from '@/framework/ui/button'
 import { Textarea } from '@/framework/ui/textarea'
-import { useClaimTicket, useConversationDetail, useReplyTicket, type Ticket } from './api'
+import {
+  useAddTicketNote,
+  useClaimTicket,
+  useConversationDetail,
+  useDeleteTicketNote,
+  useReplyTicket,
+  useTicketNotes,
+  type Ticket,
+} from './api'
 
-// WorkbenchDialog 人工坐席工作台：查看转人工会话的完整记录，并以坐席身份回复（回复即认领并推进状态）。
+// WorkbenchDialog 人工坐席工作台：查看转人工会话记录、以坐席身份回复（回复即认领并推进状态），
+// 以及仅坐席可见的内部备注 / 协作评论（终端用户在会话里看不到）。
 export function WorkbenchDialog({ ticket, open, onOpenChange }: { ticket: Ticket | null; open: boolean; onOpenChange: (o: boolean) => void }) {
   const { t } = useTranslation()
+  const confirm = useConfirm()
   const [draft, setDraft] = useState('')
+  const [noteDraft, setNoteDraft] = useState('')
   const convId = ticket?.conversationId ?? null
+  const ticketId = ticket?.id ?? null
   const { data: detail, isLoading } = useConversationDetail(open ? convId : null)
+  const { data: notes, isLoading: notesLoading } = useTicketNotes(open ? ticketId : null)
   const reply = useReplyTicket(convId ?? undefined)
   const claim = useClaimTicket()
+  const addNote = useAddTicketNote(ticketId)
+  const delNote = useDeleteTicketNote(ticketId)
 
   const messages = detail?.messages ?? []
   const roleLabel = (role: string) =>
@@ -46,9 +62,30 @@ export function WorkbenchDialog({ ticket, open, onOpenChange }: { ticket: Ticket
     }
   }
 
+  const onAddNote = async () => {
+    if (!ticket || !noteDraft.trim()) return
+    try {
+      await addNote.mutateAsync(noteDraft.trim())
+      setNoteDraft('')
+      toast.success(t('ragchat.workbench.noteAdded'))
+    } catch {
+      toast.error(t('common.operateFailed'))
+    }
+  }
+
+  const onDeleteNote = async (noteId: string) => {
+    if (!(await confirm({ destructive: true, description: t('common.deleteConfirm') }))) return
+    try {
+      await delNote.mutateAsync(noteId)
+      toast.success(t('common.operateSuccess'))
+    } catch {
+      toast.error(t('common.operateFailed'))
+    }
+  }
+
   return (
     <ResponsiveDialog open={open} onOpenChange={onOpenChange} title={t('ragchat.workbench.title')} size="xl">
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-4">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="truncate text-sm font-medium">{ticket?.question || '-'}</div>
@@ -62,43 +99,94 @@ export function WorkbenchDialog({ ticket, open, onOpenChange }: { ticket: Ticket
           </Can>
         </div>
 
-        <div className="max-h-[45vh] space-y-2 overflow-y-auto rounded-lg border p-3">
-          {isLoading ? (
-            <div className="py-6 text-center text-sm text-muted-foreground">{t('common.loading')}</div>
-          ) : messages.length === 0 ? (
-            <div className="py-6 text-center text-sm text-muted-foreground">{t('ragchat.workbench.empty')}</div>
-          ) : (
-            messages.map((m) => (
-              <div key={m.id} className="flex flex-col gap-1">
-                <div className="flex items-center gap-2">
-                  <Badge variant={m.role === 'agent' ? 'default' : m.role === 'user' ? 'secondary' : 'outline'} className="text-xs">
-                    {roleLabel(m.role)}
-                  </Badge>
-                  <span className="text-xs text-muted-foreground">{new Date(m.createdAt).toLocaleString()}</span>
+        <div className="space-y-2">
+          <h4 className="text-sm font-semibold">{t('ragchat.workbench.transcript')}</h4>
+          <div className="max-h-[35vh] space-y-2 overflow-y-auto rounded-lg border p-3">
+            {isLoading ? (
+              <div className="py-6 text-center text-sm text-muted-foreground">{t('common.loading')}</div>
+            ) : messages.length === 0 ? (
+              <div className="py-6 text-center text-sm text-muted-foreground">{t('ragchat.workbench.empty')}</div>
+            ) : (
+              messages.map((m) => (
+                <div key={m.id} className="flex flex-col gap-1">
+                  <div className="flex items-center gap-2">
+                    <Badge variant={m.role === 'agent' ? 'default' : m.role === 'user' ? 'secondary' : 'outline'} className="text-xs">
+                      {roleLabel(m.role)}
+                    </Badge>
+                    <span className="text-xs text-muted-foreground">{new Date(m.createdAt).toLocaleString()}</span>
+                  </div>
+                  <div className="whitespace-pre-wrap break-words text-sm">{m.content}</div>
                 </div>
-                <div className="whitespace-pre-wrap break-words text-sm">{m.content}</div>
+              ))
+            )}
+          </div>
+          <Can perm="ragchat:edit">
+            <div className="space-y-2">
+              <Textarea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder={t('ragchat.workbench.replyPlaceholder')}
+                rows={3}
+                aria-label={t('ragchat.workbench.reply')}
+              />
+              <div className="flex justify-end">
+                <Button className="min-h-11 md:min-h-9" disabled={!draft.trim() || reply.isPending} onClick={() => void onSend()}>
+                  <Send aria-hidden="true" />
+                  {reply.isPending ? t('common.loading') : t('ragchat.workbench.send')}
+                </Button>
               </div>
-            ))
-          )}
+            </div>
+          </Can>
         </div>
 
-        <Can perm="ragchat:edit">
-          <div className="space-y-2">
-            <Textarea
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder={t('ragchat.workbench.replyPlaceholder')}
-              rows={3}
-              aria-label={t('ragchat.workbench.reply')}
-            />
-            <div className="flex justify-end">
-              <Button className="min-h-11 md:min-h-9" disabled={!draft.trim() || reply.isPending} onClick={() => void onSend()}>
-                <Send aria-hidden="true" />
-                {reply.isPending ? t('common.loading') : t('ragchat.workbench.send')}
-              </Button>
-            </div>
+        <div className="space-y-2 border-t pt-3">
+          <h4 className="flex items-center gap-1.5 text-sm font-semibold">
+            <StickyNote aria-hidden="true" className="size-4" />
+            {t('ragchat.workbench.notes')}
+          </h4>
+          <p className="text-xs text-muted-foreground">{t('ragchat.workbench.notesHint')}</p>
+          <div className="max-h-[30vh] space-y-2 overflow-y-auto rounded-lg border p-3">
+            {notesLoading ? (
+              <div className="py-6 text-center text-sm text-muted-foreground">{t('common.loading')}</div>
+            ) : (notes?.length ?? 0) === 0 ? (
+              <div className="py-6 text-center text-sm text-muted-foreground">{t('ragchat.workbench.notesEmpty')}</div>
+            ) : (
+              (notes ?? []).map((n) => (
+                <div key={n.id} className="flex items-start justify-between gap-2 rounded-md bg-muted/40 p-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-xs font-medium">{n.authorName || t('ragchat.workbench.noteAuthor')}</span>
+                      <span className="text-xs text-muted-foreground">{new Date(n.createdAt).toLocaleString()}</span>
+                    </div>
+                    <div className="whitespace-pre-wrap break-words text-sm">{n.content}</div>
+                  </div>
+                  <Can perm="ragchat:edit">
+                    <Button variant="ghost" size="icon" className="text-destructive" aria-label={t('common.delete')} onClick={() => void onDeleteNote(n.id)}>
+                      <Trash2 aria-hidden="true" />
+                    </Button>
+                  </Can>
+                </div>
+              ))
+            )}
           </div>
-        </Can>
+          <Can perm="ragchat:edit">
+            <div className="space-y-2">
+              <Textarea
+                value={noteDraft}
+                onChange={(e) => setNoteDraft(e.target.value)}
+                placeholder={t('ragchat.workbench.notePlaceholder')}
+                rows={2}
+                aria-label={t('ragchat.workbench.noteAdd')}
+              />
+              <div className="flex justify-end">
+                <Button variant="outline" className="min-h-11 md:min-h-9" disabled={!noteDraft.trim() || addNote.isPending} onClick={() => void onAddNote()}>
+                  <StickyNote aria-hidden="true" />
+                  {addNote.isPending ? t('common.loading') : t('ragchat.workbench.noteAdd')}
+                </Button>
+              </div>
+            </div>
+          </Can>
+        </div>
       </div>
     </ResponsiveDialog>
   )

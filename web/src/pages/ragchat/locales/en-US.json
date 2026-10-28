@@ -51,7 +51,7 @@
       "createdAt": "Created at"
     },
     "ticket": { "open": "Open", "processing": "Processing", "closed": "Closed" },
-    "workbench": { "open": "Workbench", "title": "Agent Workbench", "roleUser": "User", "roleAssistant": "AI", "roleAgent": "Agent", "roleSystem": "System", "channel": "Channel", "claim": "Claim", "claimed": "Claimed", "replySent": "Reply sent", "replyPlaceholder": "Type a human reply…", "send": "Send reply", "empty": "No messages yet" },
+    "workbench": { "open": "Workbench", "title": "Agent Workbench", "roleUser": "User", "roleAssistant": "AI", "roleAgent": "Agent", "roleSystem": "System", "channel": "Channel", "claim": "Claim", "claimed": "Claimed", "replySent": "Reply sent", "replyPlaceholder": "Type a human reply…", "send": "Send reply", "empty": "No messages yet", "transcript": "Transcript", "notes": "Internal notes / collaboration", "notesHint": "Visible to agents only, never sent to the end user.", "notesEmpty": "No internal notes", "noteAdd": "Add note", "notePlaceholder": "Internal note for other agents…", "noteAdded": "Note added", "noteAuthor": "Agent" },
     "archive": {
       "note": "Archiving moves older conversation messages into the archive table; purge after the retention window. Scheduled archiving is controlled by env NEXRAG_ARCHIVE_INTERVAL_SEC.",
       "archivedConversations": "Archived conversations",

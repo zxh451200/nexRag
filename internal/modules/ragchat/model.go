@@ -94,3 +94,15 @@ type Ticket struct {
 }
 
 func (Ticket) TableName() string { return "biz_rag_ticket" }
+
+// TicketNote 对应表 biz_rag_ticket_note：工单的内部备注 / 坐席协作评论。
+// 独立于会话消息（biz_rag_message），终端用户在会话里看不到，只有后台坐席可见。
+type TicketNote struct {
+	database.TenantModel
+	TicketID   idgen.ID `gorm:"column:ticket_id"`
+	AuthorID   idgen.ID `gorm:"column:author_id"`
+	AuthorName string   `gorm:"column:author_name"`
+	Content    string   `gorm:"column:content"`
+}
+
+func (TicketNote) TableName() string { return "biz_rag_ticket_note" }

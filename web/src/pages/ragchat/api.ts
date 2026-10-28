@@ -222,6 +222,41 @@ export function useClaimTicket() {
   })
 }
 
+// ---------- 工单内部备注（坐席协作，终端用户不可见）----------
+
+export interface TicketNote {
+  id: string
+  ticketId: string
+  authorId: string
+  authorName: string
+  content: string
+  createdAt: string
+}
+
+export function useTicketNotes(ticketId: string | null) {
+  return useQuery({
+    queryKey: [...KEY, 'ticketNotes', ticketId],
+    queryFn: () => api.get<TicketNote[]>(`/ragchats/tickets/${ticketId}/notes`),
+    enabled: !!ticketId,
+  })
+}
+
+export function useAddTicketNote(ticketId: string | null) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (content: string) => api.post<TicketNote>(`/ragchats/tickets/${ticketId}/notes`, { content }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [...KEY, 'ticketNotes', ticketId] }),
+  })
+}
+
+export function useDeleteTicketNote(ticketId: string | null) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (noteId: string) => api.del(`/ragchats/tickets/${ticketId}/notes/${noteId}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [...KEY, 'ticketNotes', ticketId] }),
+  })
+}
+
 // ---------- 提示词模板 ----------
 
 export function usePrompts() {

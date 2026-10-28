@@ -52,6 +52,27 @@ const ticket2Id = tk2.json?.data?.id
 const claim = await api('POST', '/ragchats/tickets/' + ticket2Id + '/claim', {}, token)
 ok('claim sets assignee + processing', claim.status === 200 && claim.json?.data?.status === 'processing' && claim.json?.data?.assigneeId && claim.json?.data?.assigneeId !== '0', JSON.stringify(claim.json).slice(0, 200))
 
+// ---------- 内部备注 / 坐席协作 ----------
+const noteText = '内部备注：已联系仓库核实库存，等待补货通知。'
+const addNote = await api('POST', '/ragchats/tickets/' + ticketId + '/notes', { content: noteText }, token)
+ok('add internal note', addNote.status === 200 && addNote.json?.data?.content === noteText && addNote.json?.data?.authorName, JSON.stringify(addNote.json).slice(0, 200))
+const noteId = addNote.json?.data?.id
+
+const listNotes = await api('GET', '/ragchats/tickets/' + ticketId + '/notes', undefined, token)
+ok('list internal notes', listNotes.status === 200 && (listNotes.json?.data ?? []).some((n) => n.id === noteId), JSON.stringify(listNotes.json).slice(0, 200))
+
+// 隔离性：内部备注不得出现在终端用户可见的会话记录里
+const detail2 = await api('GET', '/ragchats/conversations/' + convId, undefined, token)
+const convText = (detail2.json?.data?.messages ?? []).map((m) => m.content).join('\n')
+ok('note isolated from conversation transcript', !convText.includes(noteText), JSON.stringify(convText).slice(0, 200))
+
+const addEmpty = await api('POST', '/ragchats/tickets/' + ticketId + '/notes', { content: '  ' }, token)
+ok('empty note rejected', addEmpty.status === 400, 'status=' + addEmpty.status)
+
+const delNote = await api('DELETE', '/ragchats/tickets/' + ticketId + '/notes/' + noteId, undefined, token)
+const listAfter = await api('GET', '/ragchats/tickets/' + ticketId + '/notes', undefined, token)
+ok('delete internal note', delNote.status === 200 && !(listAfter.json?.data ?? []).some((n) => n.id === noteId), JSON.stringify(listAfter.json).slice(0, 200))
+
 // 清理
 await api('DELETE', '/ragchats/conversations/' + convId, undefined, token)
 const convs = await api('GET', '/ragchats/conversations?page=1&pageSize=20&keyword=' + encodeURIComponent('E2E 工作台 ' + stamp), undefined, token)

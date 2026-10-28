@@ -8,6 +8,7 @@ import type {
   PromptForm,
   PromptTemplate,
   Ticket,
+  TicketNote,
   TicketUpdateForm,
 } from './api'
 import type { StreamEvent, StreamOptions } from './api'
@@ -142,6 +143,8 @@ const findMessage = (id: string): ChatMessage | undefined =>
   Object.values(messages).flat().find((m) => m.id === id)
 const findTicket = (id: string) => tickets.find((t) => t.id === id) ?? mockError(404, 'Not found')
 const findPrompt = (id: string) => prompts.find((p) => p.id === id) ?? mockError(404, 'Not found')
+
+let ticketNotes: TicketNote[] = []
 
 function push(conversationId: string, msg: ChatMessage) {
   messages[conversationId] = [...(messages[conversationId] ?? []), msg]
@@ -336,6 +339,34 @@ defineMock([
       const next: Ticket = { ...cur, status: cur.status === 'open' ? 'processing' : cur.status, assigneeId: '1890000000000000001', updatedAt: now }
       tickets = tickets.map((t) => (t.id === cur.id ? next : t))
       return next
+    },
+  },
+  {
+    method: 'GET',
+    url: '/ragchats/tickets/:id/notes',
+    handler: ({ params }) => ticketNotes.filter((n) => n.ticketId === params.id),
+  },
+  {
+    method: 'POST',
+    url: '/ragchats/tickets/:id/notes',
+    handler: ({ params, body }) => {
+      findTicket(params.id)
+      const content = String((body as { content?: string })?.content ?? '').trim()
+      if (!content) return mockError(400, 'empty note')
+      const row: TicketNote = {
+        id: genId(), ticketId: params.id, authorId: '1890000000000000001', authorName: 'admin',
+        content, createdAt: new Date().toISOString(),
+      }
+      ticketNotes = [...ticketNotes, row]
+      return row
+    },
+  },
+  {
+    method: 'DELETE',
+    url: '/ragchats/tickets/:id/notes/:noteId',
+    handler: ({ params }) => {
+      ticketNotes = ticketNotes.filter((n) => n.id !== params.noteId)
+      return null
     },
   },
 ])

@@ -430,6 +430,7 @@ export function PushSubscriptionDialog({ open, onOpenChange, editing }: BaseDial
   const [target, setTarget] = useState('')
   const [event, setEvent] = useState('answer')
   const [appId, setAppId] = useState('')
+  const [secret, setSecret] = useState('')
   const [enabled, setEnabled] = useState(true)
 
   useEffect(() => {
@@ -439,6 +440,7 @@ export function PushSubscriptionDialog({ open, onOpenChange, editing }: BaseDial
       setTarget(editing?.target ?? '')
       setEvent(editing?.event ?? 'answer')
       setAppId(editing?.appId && editing.appId !== '0' ? editing.appId : '')
+      setSecret('')
       setEnabled(editing?.enabled ?? true)
     }
   }, [open, editing])
@@ -453,7 +455,7 @@ export function PushSubscriptionDialog({ open, onOpenChange, editing }: BaseDial
       return
     }
     try {
-      await save.mutateAsync({ id: editing?.id, data: { name: name.trim(), channel, target: target.trim(), event, appId: appId.trim(), enabled } })
+      await save.mutateAsync({ id: editing?.id, data: { name: name.trim(), channel, target: target.trim(), event, appId: appId.trim(), secret: secret.trim(), enabled } })
       toast.success(t('common.operateSuccess'))
       onOpenChange(false)
     } catch {
@@ -490,6 +492,15 @@ export function PushSubscriptionDialog({ open, onOpenChange, editing }: BaseDial
           <Input value={target} onChange={(e) => setTarget(e.target.value)} placeholder={t('ragops.push.targetPlaceholder')} />
         </Field>
         <p className="text-xs text-muted-foreground">{t('ragops.push.targetHint')}</p>
+        <Field label={t('ragops.field.secret')}>
+          <Input
+            type="text"
+            value={secret}
+            onChange={(e) => setSecret(e.target.value)}
+            placeholder={editing?.hasSecret ? t('ragops.push.secretSet') : t('ragops.push.secretPlaceholder')}
+          />
+        </Field>
+        <p className="text-xs text-muted-foreground">{t('ragops.push.secretHint')}</p>
         <Field label={t('ragops.field.appId')}><Input value={appId} onChange={(e) => setAppId(e.target.value)} /></Field>
         <div className="flex flex-row items-center justify-between rounded-lg border p-3">
           <span className="text-sm font-medium">{t('ragops.field.enabled')}</span>

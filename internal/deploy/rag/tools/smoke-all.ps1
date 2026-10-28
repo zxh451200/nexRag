@@ -236,6 +236,10 @@ try {
     $env:NEXRAG_BASE = $Base
     node (Join-Path $PSScriptRoot "contract-whitelabel.mjs")
     $script:results += [pscustomobject]@{ Name = "contract-whitelabel"; Exit = $LASTEXITCODE }
+    Write-Host "`n=== 4aq. contract-webhook-sign.mjs（Webhook HMAC 签名：验真 + 伪造被拒）===" -ForegroundColor Cyan
+    $env:NEXRAG_BASE = $Base
+    node (Join-Path $PSScriptRoot "contract-webhook-sign.mjs")
+    $script:results += [pscustomobject]@{ Name = "contract-webhook-sign"; Exit = $LASTEXITCODE }
     if ($env:NEXRAG_OBJSTORE_KIND -eq "s3") {
       Write-Host "`n=== 4ab. contract-objstore-s3-backup.mjs（S3 备份落盘 + ListObjectsV2 + 恢复预检）===" -ForegroundColor Cyan
       node (Join-Path $PSScriptRoot "contract-objstore-s3-backup.mjs")

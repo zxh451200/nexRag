@@ -44,6 +44,7 @@ type PushSubscription struct {
 	Name    string   `gorm:"column:name"`
 	Target  string   `gorm:"column:target"`
 	Event   string   `gorm:"column:event"`
+	Secret  string   `gorm:"column:secret"`
 	Enabled bool     `gorm:"column:enabled"`
 }
 
@@ -52,15 +53,17 @@ func (PushSubscription) TableName() string { return "biz_rag_push_subscription" 
 
 // PushSubscriptionView 是推送订阅的接口表示。
 type PushSubscriptionView struct {
-	ID        idgen.ID  `json:"id"`
-	AppID     idgen.ID  `json:"appId"`
-	Channel   string    `json:"channel"`
-	Name      string    `json:"name"`
-	Target    string    `json:"target"`
-	Event     string    `json:"event"`
-	Enabled   bool      `json:"enabled"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	ID         idgen.ID  `json:"id"`
+	AppID      idgen.ID  `json:"appId"`
+	Channel    string    `json:"channel"`
+	Name       string    `json:"name"`
+	Target     string    `json:"target"`
+	Event      string    `json:"event"`
+	HasSecret  bool      `json:"hasSecret"`
+	SecretMask string    `json:"secretMask"`
+	Enabled    bool      `json:"enabled"`
+	CreatedAt  time.Time `json:"createdAt"`
+	UpdatedAt  time.Time `json:"updatedAt"`
 }
 
 // PushSubscriptionForm 是推送订阅的新增 / 修改请求体。
@@ -70,6 +73,7 @@ type PushSubscriptionForm struct {
 	Name    string `json:"name" binding:"required,max=128"`
 	Target  string `json:"target" binding:"required,max=512"`
 	Event   string `json:"event" binding:"max=32"`
+	Secret  string `json:"secret" binding:"max=128"`
 	Enabled bool   `json:"enabled"`
 }
 
@@ -89,9 +93,13 @@ type PushTestResult struct {
 }
 
 func toPushView(m *PushSubscription) PushSubscriptionView {
+	mask := ""
+	if strings.TrimSpace(m.Secret) != "" {
+		mask = "********"
+	}
 	return PushSubscriptionView{
 		ID: m.ID, AppID: m.AppID, Channel: m.Channel, Name: m.Name,
-		Target: m.Target, Event: m.Event, Enabled: m.Enabled,
+		Target: m.Target, Event: m.Event, HasSecret: mask != "", SecretMask: mask, Enabled: m.Enabled,
 		CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
 	}
 }
@@ -124,6 +132,10 @@ func (f PushSubscriptionForm) apply(m *PushSubscription) error {
 	m.Name = strings.TrimSpace(f.Name)
 	m.Target = strings.TrimSpace(f.Target)
 	m.Event = ev
+	// 空或掩码值表示不改动既有密钥（编辑时不回显明文）。
+	if s := strings.TrimSpace(f.Secret); s != "" && s != "********" {
+		m.Secret = s
+	}
 	m.Enabled = f.Enabled
 	return nil
 }

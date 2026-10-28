@@ -3,8 +3,11 @@ package ragops
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -135,6 +138,19 @@ func fillResult(out *PushTestResult, status int, err error, okNote string) *Push
 
 // ---- Webhook ----
 
+// webhookSignatureHeaders 计算 webhook 签名头：对 "{timestamp}.{body}" 做 HMAC-SHA256。
+// 接收端用同样的 secret 重算并比对 X-NexRAG-Signature，即可确认来源真实且未被篡改（时间戳防重放）。
+func webhookSignatureHeaders(secret string, ts int64, body []byte) map[string]string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(strconv.FormatInt(ts, 10)))
+	mac.Write([]byte{'.'})
+	mac.Write(body)
+	return map[string]string{
+		"X-NexRAG-Signature": "sha256=" + hex.EncodeToString(mac.Sum(nil)),
+		"X-NexRAG-Timestamp": strconv.FormatInt(ts, 10),
+	}
+}
+
 func (s *Service) deliverWebhook(ctx context.Context, m *PushSubscription, text string) *PushTestResult {
 	out := &PushTestResult{Channel: m.Channel}
 	u, err := url.Parse(strings.TrimSpace(m.Target))
@@ -142,9 +158,18 @@ func (s *Service) deliverWebhook(ctx context.Context, m *PushSubscription, text 
 		out.Note = "Webhook 目标必须是合法的 http/https 地址"
 		return out
 	}
-	body, _ := json.Marshal(map[string]any{"event": m.Event, "name": m.Name, "text": text, "ts": time.Now().Unix()})
-	status, err := postJSON(ctx, u.String(), body, nil)
-	return fillResult(out, status, err, "投递成功")
+	ts := time.Now().Unix()
+	body, _ := json.Marshal(map[string]any{"event": m.Event, "name": m.Name, "text": text, "ts": ts})
+	var headers map[string]string
+	if secret := strings.TrimSpace(m.Secret); secret != "" {
+		headers = webhookSignatureHeaders(secret, ts, body)
+	}
+	status, err := postJSON(ctx, u.String(), body, headers)
+	res := fillResult(out, status, err, "投递成功")
+	if res.Delivered && strings.TrimSpace(m.Secret) != "" {
+		res.Note = "投递成功（已签名）"
+	}
+	return res
 }
 
 // ---- IM（企业微信 / 钉钉 / 飞书群机器人，均为「POST 机器人 Webhook」）----

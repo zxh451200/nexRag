@@ -37,7 +37,8 @@
       "channel": "渠道",
       "target": "推送目标",
       "event": "事件",
-      "appId": "应用 ID（可选）"
+      "appId": "应用 ID（可选）",
+      "secret": "签名密钥"
     },
     "metric": {
       "engine_unavailable": "引擎不可用",
@@ -153,6 +154,9 @@
       "testFailed": "投递未成功",
       "targetPlaceholder": "https://example.com/hook",
       "targetHint": "Webhook 填 http/https 地址；其它渠道填接收人 / 群 ID",
+      "secretPlaceholder": "留空则不签名；设置后 Webhook 会带 X-NexRAG-Signature 头",
+      "secretHint": "接收端用同一密钥对 timestamp.body 做 HMAC-SHA256 校验，可确认来源真实",
+      "secretSet": "已设置（留空则保持不变）",
       "channel": {
         "webhook": "Webhook",
         "im": "IM",

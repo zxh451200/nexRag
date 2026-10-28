@@ -390,6 +390,8 @@ export interface PushSubscription {
   name: string
   target: string
   event: string
+  hasSecret: boolean
+  secretMask: string
   enabled: boolean
   createdAt: string
   updatedAt: string
@@ -400,6 +402,7 @@ export interface PushSubscriptionForm {
   name: string
   target: string
   event: string
+  secret: string
   enabled: boolean
 }
 export interface PushTestResult {

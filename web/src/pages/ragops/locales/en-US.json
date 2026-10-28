@@ -37,7 +37,8 @@
       "channel": "Channel",
       "target": "Target",
       "event": "Event",
-      "appId": "App ID (optional)"
+      "appId": "App ID (optional)",
+      "secret": "Signing secret"
     },
     "metric": {
       "engine_unavailable": "Engine unavailable",
@@ -153,6 +154,9 @@
       "testFailed": "Not delivered",
       "targetPlaceholder": "https://example.com/hook",
       "targetHint": "Webhook expects an http(s) URL; other channels expect a recipient or group id",
+      "secretPlaceholder": "Leave empty to send unsigned; when set, the Webhook carries X-NexRAG-Signature",
+      "secretHint": "The receiver verifies HMAC-SHA256 over timestamp.body with the same secret to confirm authenticity",
+      "secretSet": "Set (leave blank to keep unchanged)",
       "channel": {
         "webhook": "Webhook",
         "im": "IM",

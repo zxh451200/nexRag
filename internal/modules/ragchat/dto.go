@@ -115,6 +115,10 @@ type TicketView struct {
 	AssigneeID     idgen.ID  `json:"assigneeId"`
 	Channel        string    `json:"channel"`
 	Note           string    `json:"note"`
+	ChannelID      idgen.ID  `json:"channelId"`
+	ExternalUser   string    `json:"externalUser"`
+	ReplyTarget    string    `json:"replyTarget"`
+	Replyable      bool      `json:"replyable"` // 坐席回复能否原路发回渠道
 	CreatedAt      time.Time `json:"createdAt"`
 	UpdatedAt      time.Time `json:"updatedAt"`
 }

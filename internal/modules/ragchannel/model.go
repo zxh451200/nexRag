@@ -32,6 +32,8 @@ const (
 	StatusReplied  = "replied"
 	StatusFailed   = "failed"
 	StatusSkipped  = "skipped"
+	// StatusHandoff 表示这条入站提问已转人工（不再自动答，等坐席回复回推）。
+	StatusHandoff = "handoff"
 )
 
 // Channel 对应表 biz_rag_channel：一个 IM 渠道的凭据与扩展配置。

@@ -14,6 +14,7 @@ import (
 	"nextrag--git/core/database"
 	"nextrag--git/core/response"
 	"nextrag--git/internal/ragcrypto"
+	"nextrag--git/internal/raghandoff"
 	"nextrag--git/internal/raglock"
 	"nextrag--git/internal/ragpipeline"
 	"nextrag--git/pkg/idgen"
@@ -176,16 +177,21 @@ func (s *Service) Save(ctx context.Context, id idgen.ID, f Form) (*View, error) 
 	return &v, nil
 }
 
-// Delete 删除渠道及其绑定。
+// Delete 删除渠道及其下游数据：绑定、外部用户、消息流水。
+// 流水必须一起删：否则渠道没了，进出站记录成了永远查不到、也无人清理的孤儿行。
 func (s *Service) Delete(ctx context.Context, ids []idgen.ID) error {
 	if len(ids) == 0 {
 		return nil
 	}
 	db := s.db.WithContext(ctx)
-	if err := db.Where("channel_id IN ?", ids64(ids)).Delete(&Binding{}).Error; err != nil {
-		return err
-	}
-	return db.Where("id IN ?", ids64(ids)).Delete(&Channel{}).Error
+	return db.Transaction(func(tx *gorm.DB) error {
+		for _, m := range []any{&Binding{}, &User{}, &Message{}} {
+			if err := tx.Where("channel_id IN ?", ids64(ids)).Delete(m).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Where("id IN ?", ids64(ids)).Delete(&Channel{}).Error
+	})
 }
 
 // ---- 绑定 ----
@@ -356,9 +362,13 @@ func parseIDList(s string) []idgen.ID {
 	return out
 }
 
-// answer 处理一条入站消息：去重 → 记录 → 检索问答 → 记录出站；返回回复文本与状态。
+// answer 处理一条入站消息：去重 → 记录 → 转人工判定 → 检索问答 → 记录出站；返回回复文本与状态。
+// replyTo 是回推目标（Telegram=chat id、Slack=频道 id，其余=发送者）；为空时回落 externalUser。
 // 幂等：同一 msgId 在 10 分钟窗口内只处理一次（raglock）。
-func (s *Service) answer(ctx context.Context, ch *Channel, externalUser, content, msgID, raw string) (string, string) {
+func (s *Service) answer(ctx context.Context, ch *Channel, externalUser, replyTo, content, msgID, raw string) (string, string) {
+	if strings.TrimSpace(replyTo) == "" {
+		replyTo = externalUser
+	}
 	if msgID != "" {
 		if _, ok, err := raglock.Acquire(ctx, s.cache, "ragch:msg:"+msgID, 10*time.Minute); err == nil && !ok {
 			return "", StatusSkipped
@@ -370,6 +380,12 @@ func (s *Service) answer(ctx context.Context, ch *Channel, externalUser, content
 	}
 	_ = s.db.WithContext(ctx).Create(in).Error
 	s.touchChannelUser(ctx, ch.ID, externalUser)
+
+	if ack, ok := s.tryHandoff(ctx, ch, externalUser, replyTo, content, msgID); ok {
+		_ = s.db.WithContext(ctx).Model(in).Update("status", StatusHandoff).Error
+		s.saveOut(ctx, ch, replyTo, ack, msgID, StatusReplied)
+		return ack, StatusReplied
+	}
 
 	app, err := s.resolveApp(ctx, ch.ID)
 	if err != nil || app == nil {
@@ -383,12 +399,90 @@ func (s *Service) answer(ctx context.Context, ch *Channel, externalUser, content
 	})
 	if err != nil {
 		_ = s.db.WithContext(ctx).Model(in).Update("status", StatusFailed).Error
-		s.saveOut(ctx, ch, externalUser, "", msgID, StatusFailed)
+		s.saveOut(ctx, ch, replyTo, "", msgID, StatusFailed)
 		return "", StatusFailed
 	}
 	_ = s.db.WithContext(ctx).Model(in).Update("status", StatusReplied).Error
-	s.saveOut(ctx, ch, externalUser, res.Content, msgID, StatusReplied)
+	s.saveOut(ctx, ch, replyTo, res.Content, msgID, StatusReplied)
 	return res.Content, StatusReplied
+}
+
+// 转人工默认词：刻意不用裸「人工」，否则「人工智能怎么用」这类提问会被误转。
+var defaultHandoffKeywords = []string{"转人工", "人工客服", "找人工", "人工服务", "投诉"}
+
+const defaultHandoffReply = "已为您转人工，坐席会在这个渠道回复，请稍候。"
+
+// handoffKeywords 读渠道 config 里的自定义触发词（逗号/顿号/分号/空白分隔），未配置用默认词。
+func handoffKeywords(cfg map[string]string) []string {
+	raw := strings.TrimSpace(cfg["handoffKeywords"])
+	if raw == "" {
+		return defaultHandoffKeywords
+	}
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		switch r {
+		case ',', '，', ';', '；', '、', ' ', '\t', '\n', '\r':
+			return true
+		}
+		return false
+	})
+	if len(parts) == 0 {
+		return defaultHandoffKeywords
+	}
+	return parts
+}
+
+// handoffMatched 报告提问里是否命中转人工触发词。
+func handoffMatched(q string, cfg map[string]string) bool {
+	for _, k := range handoffKeywords(cfg) {
+		if k != "" && strings.Contains(q, k) {
+			return true
+		}
+	}
+	return false
+}
+
+// tryHandoff 判断这条提问是否要转人工：命中触发词就经接缝建一张工单，并返回给用户的安抚话术。
+// 建单失败（工单不可用、库错误）时返回 false，让它回落到正常的自动回答，不把用户晾着。
+func (s *Service) tryHandoff(ctx context.Context, ch *Channel, externalUser, replyTo, content, msgID string) (string, bool) {
+	cfg := channelConfig(ch.Config)
+	if strings.EqualFold(strings.TrimSpace(cfg["handoffEnabled"]), "false") || !raghandoff.TicketsAvailable() {
+		return "", false
+	}
+	q := strings.TrimSpace(content)
+	if q == "" || !handoffMatched(q, cfg) {
+		return "", false
+	}
+	id, err := raghandoff.CreateTicket(ctx, raghandoff.TicketReq{
+		ChannelID: ch.ID, Provider: ch.Provider, ExternalUser: externalUser,
+		ReplyTarget: replyTo, Question: q, MsgID: msgID,
+	})
+	if err != nil || id == "" {
+		return "", false
+	}
+	ack := strings.TrimSpace(cfg["handoffReply"])
+	if ack == "" {
+		ack = defaultHandoffReply
+	}
+	return ack, true
+}
+
+// DispatchReply 把坐席的回复发回来源渠道（ragchat 经 raghandoff 接缝调用），并记一条出站流水。
+// 渠道按当前租户加载：跨租户或已删除的渠道 id 取不到，绝不会发到别家的会话；停用渠道直接拒发。
+func (s *Service) DispatchReply(ctx context.Context, channelID idgen.ID, to, text string) error {
+	ch, err := s.get(ctx, channelID)
+	if err != nil {
+		return err
+	}
+	if !ch.Enabled {
+		s.saveOut(ctx, ch, to, text, "", StatusFailed)
+		return errors.New("渠道已停用")
+	}
+	if err := s.SendOutbound(ctx, ch, to, text); err != nil {
+		s.saveOut(ctx, ch, to, text, "", StatusFailed)
+		return err
+	}
+	s.saveOut(ctx, ch, to, text, "", StatusReplied)
+	return nil
 }
 
 func (s *Service) saveOut(ctx context.Context, ch *Channel, externalUser, answer, msgID, status string) {

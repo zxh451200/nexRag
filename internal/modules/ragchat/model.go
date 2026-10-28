@@ -83,6 +83,8 @@ type PromptTemplate struct {
 func (PromptTemplate) TableName() string { return "biz_rag_prompt_template" }
 
 // Ticket 对应表 biz_rag_ticket：转人工工单。
+// Channel 是来源标识：站内会话为 "web"，外部渠道为该渠道的 provider。
+// ChannelID / ExternalUser / ReplyTarget 只有渠道转人工时才有值，坐席回复据此回推到原渠道。
 type Ticket struct {
 	database.TenantModel
 	ConversationID idgen.ID `gorm:"column:conversation_id"`
@@ -91,6 +93,9 @@ type Ticket struct {
 	AssigneeID     idgen.ID `gorm:"column:assignee_id"`
 	Channel        string   `gorm:"column:channel"`
 	Note           string   `gorm:"column:note"`
+	ChannelID      idgen.ID `gorm:"column:channel_id"`
+	ExternalUser   string   `gorm:"column:external_user"`
+	ReplyTarget    string   `gorm:"column:reply_target"`
 }
 
 func (Ticket) TableName() string { return "biz_rag_ticket" }

@@ -243,6 +243,11 @@ try {
     Write-Host "`n=== 4ar. contract-mention.ps1（备注 @ 提及 -> 框架站内消息中心：投递/去重/越权/级联清理）===" -ForegroundColor Cyan
     & pwsh -File (Join-Path $PSScriptRoot "contract-mention.ps1") -BaseUrl $Base
     $script:results += [pscustomobject]@{ Name = "contract-mention"; Exit = $LASTEXITCODE }
+    Write-Host "`n=== 4as. contract-ticket-loop.mjs（渠道转人工闭环：建单 → 坐席回复原路发回渠道）===" -ForegroundColor Cyan
+    $env:NEXRAG_BASE = $Base
+    $env:NEXRAG_MOCK_URL = $Mock
+    node (Join-Path $PSScriptRoot "contract-ticket-loop.mjs")
+    $script:results += [pscustomobject]@{ Name = "contract-ticket-loop"; Exit = $LASTEXITCODE }
     if ($env:NEXRAG_OBJSTORE_KIND -eq "s3") {
       Write-Host "`n=== 4ab. contract-objstore-s3-backup.mjs（S3 备份落盘 + ListObjectsV2 + 恢复预检）===" -ForegroundColor Cyan
       node (Join-Path $PSScriptRoot "contract-objstore-s3-backup.mjs")

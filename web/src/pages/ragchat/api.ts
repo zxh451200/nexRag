@@ -101,6 +101,10 @@ export interface Ticket {
   assigneeId: string
   channel: string
   note: string
+  channelId: string
+  externalUser: string
+  replyTarget: string
+  replyable: boolean
   createdAt: string
   updatedAt: string
 }

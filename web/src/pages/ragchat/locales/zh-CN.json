@@ -51,7 +51,7 @@
       "createdAt": "创建时间"
     },
     "ticket": { "open": "待处理", "processing": "处理中", "closed": "已关闭" },
-    "workbench": { "open": "工作台", "title": "人工坐席工作台", "roleUser": "用户", "roleAssistant": "AI", "roleAgent": "坐席", "roleSystem": "系统", "channel": "渠道", "claim": "认领", "claimed": "已认领", "replySent": "回复已发送", "replyPlaceholder": "输入人工回复内容…", "send": "发送回复", "empty": "暂无会话记录", "transcript": "会话记录", "notes": "内部备注 / 协作", "notesHint": "仅坐席可见，不会发给终端用户。写 @用户名 或 @昵称 会给对方发一条站内消息（顶栏铃铛与「消息中心」可见）。", "notesEmpty": "暂无内部备注", "noteAdd": "添加备注", "notePlaceholder": "内部备注：给其他坐席看的处理说明，可 @同事…", "noteAdded": "备注已添加", "noteAddedMentions": "备注已添加，并通知了 {{n}} 位同事", "noteAuthor": "坐席" },
+    "workbench": { "open": "工作台", "title": "人工坐席工作台", "roleUser": "用户", "roleAssistant": "AI", "roleAgent": "坐席", "roleSystem": "系统", "channel": "渠道", "replyBack": "回复会原路发到来源渠道（{{target}}）", "claim": "认领", "claimed": "已认领", "replySent": "回复已发送", "replyPlaceholder": "输入人工回复内容…", "send": "发送回复", "empty": "暂无会话记录", "transcript": "会话记录", "notes": "内部备注 / 协作", "notesHint": "仅坐席可见，不会发给终端用户。写 @用户名 或 @昵称 会给对方发一条站内消息（顶栏铃铛与「消息中心」可见）。", "notesEmpty": "暂无内部备注", "noteAdd": "添加备注", "notePlaceholder": "内部备注：给其他坐席看的处理说明，可 @同事…", "noteAdded": "备注已添加", "noteAddedMentions": "备注已添加，并通知了 {{n}} 位同事", "noteAuthor": "坐席" },
     "archive": {
       "note": "归档把较早的会话消息搬到归档表，保留期过后可清理；定时归档由环境变量 NEXRAG_ARCHIVE_INTERVAL_SEC 控制。",
       "archivedConversations": "已归档会话",

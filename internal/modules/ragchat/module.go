@@ -11,6 +11,7 @@ import (
 
 	"nextrag--git/core/middleware"
 	"nextrag--git/internal/modules/ragops"
+	"nextrag--git/internal/raghandoff"
 	"nextrag--git/internal/ragtrace"
 	logmod "nextrag--git/modules/log"
 	"nextrag--git/modules/message"
@@ -58,6 +59,8 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 	svc.mention = func(ctx context.Context, to []idgen.ID, title, content, link string) error {
 		return msgSvc.Send(ctx, to, "business", title, content, link)
 	}
+	// 渠道侧的「转人工」通过接缝把提问交给这里建单（ragchannel 不 import ragchat，避免成环）。
+	raghandoff.SetTicketCreator(svc.CreateChannelTicket)
 	h := NewHandler(svc)
 	chatLimiter := middleware.RateLimit(d.Cache, d.Log, "ragchat", middleware.ByUser(), 60, time.Minute)
 

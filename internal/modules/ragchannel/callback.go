@@ -145,7 +145,7 @@ func (h *Handler) handleWxMessage(c *gin.Context) {
 		c.String(http.StatusOK, "")
 		return
 	}
-	answer, _ := h.svc.answer(c.Request.Context(), ch, msg.FromUserName, msg.Content, msg.MsgId, string(body))
+	answer, _ := h.svc.answer(c.Request.Context(), ch, msg.FromUserName, msg.FromUserName, msg.Content, msg.MsgId, string(body))
 	if strings.TrimSpace(answer) == "" {
 		c.String(http.StatusOK, "")
 		return
@@ -243,7 +243,7 @@ func (h *Handler) DingtalkMessage(c *gin.Context) {
 		return
 	}
 	external := firstNonEmpty(in.SenderStaffID, in.SenderID)
-	answer, _ := h.svc.answer(c.Request.Context(), ch, external, in.Text.Content, in.MsgID, string(body))
+	answer, _ := h.svc.answer(c.Request.Context(), ch, external, external, in.Text.Content, in.MsgID, string(body))
 	c.JSON(http.StatusOK, gin.H{"msgtype": "text", "text": gin.H{"content": answer}})
 }
 
@@ -294,7 +294,7 @@ func (h *Handler) FeishuMessage(c *gin.Context) {
 	}
 	question := feishuText(in.Event.Message.Content)
 	external := firstNonEmpty(in.Event.Sender.SenderID.OpenID, in.Event.Sender.SenderID.UserID)
-	answer, _ := h.svc.answer(c.Request.Context(), ch, external, question, in.Event.Message.MessageID, string(body))
+	answer, _ := h.svc.answer(c.Request.Context(), ch, external, external, question, in.Event.Message.MessageID, string(body))
 	// 飞书事件回调不支持被动回复：先异步调用「回复消息」接口主动回给用户（best-effort，凭据缺失 / 上游失败
 	// 只吞掉、不影响回调响应），再把 answer 带回响应体便于运维与契约观测（飞书本身忽略事件回调响应体）。
 	h.svc.deliverFeishuReply(ch, in.Event.Message.MessageID, answer)
@@ -374,7 +374,7 @@ func (h *Handler) TelegramMessage(c *gin.Context) {
 	}
 	chatID := strconv.FormatInt(in.Message.Chat.ID, 10)
 	msgID := strconv.FormatInt(in.Message.MessageID, 10)
-	answer, _ := h.svc.answer(c.Request.Context(), ch, chatID, in.Message.Text, msgID, string(body))
+	answer, _ := h.svc.answer(c.Request.Context(), ch, chatID, chatID, in.Message.Text, msgID, string(body))
 	// Telegram 事件回调不支持被动回复：异步调 sendMessage 主动回（best-effort），响应体带 answer 便于契约观测。
 	h.svc.deliverSend(ch, chatID, answer)
 	c.JSON(http.StatusOK, gin.H{"code": 0, "answer": answer})
@@ -428,7 +428,7 @@ func (h *Handler) SlackEvent(c *gin.Context) {
 	}
 	if in.Type == "event_callback" && in.Event.Type == "message" && in.Event.Subtype == "" &&
 		in.Event.BotID == "" && strings.TrimSpace(in.Event.Text) != "" {
-		answer, _ := h.svc.answer(c.Request.Context(), ch, in.Event.User, in.Event.Text, "", string(body))
+		answer, _ := h.svc.answer(c.Request.Context(), ch, in.Event.User, in.Event.Channel, in.Event.Text, "", string(body))
 		h.svc.deliverSend(ch, in.Event.Channel, answer)
 	}
 	c.String(http.StatusOK, "OK")

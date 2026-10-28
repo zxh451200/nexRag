@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"nextrag--git/core/response"
+	"nextrag--git/internal/raghandoff"
 	"nextrag--git/internal/ragllm"
 	"nextrag--git/internal/ragmention"
 	"nextrag--git/pkg/idgen"
@@ -241,8 +242,45 @@ func (s *Service) SaveFeedback(ctx context.Context, msgID idgen.ID, f FeedbackFo
 func toTicketView(m *Ticket) TicketView {
 	return TicketView{
 		ID: m.ID, ConversationID: m.ConversationID, Question: m.Question, Status: m.Status,
-		AssigneeID: m.AssigneeID, Channel: m.Channel, Note: m.Note, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
+		AssigneeID: m.AssigneeID, Channel: m.Channel, Note: m.Note,
+		ChannelID: m.ChannelID, ExternalUser: m.ExternalUser, ReplyTarget: m.ReplyTarget,
+		Replyable: m.ChannelID != 0 && strings.TrimSpace(m.ReplyTarget) != "",
+		CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
 	}
+}
+
+// CreateChannelTicket 把外部渠道里的一条提问转成工单（由 ragchannel 通过 raghandoff 接缝调用）。
+// 顺带建一个会话并写入用户原文，坐席工作台打开就能看到上下文；回复仍走 ReplyTicket 同一条路径。
+func (s *Service) CreateChannelTicket(ctx context.Context, req raghandoff.TicketReq) (string, error) {
+	q := strings.TrimSpace(req.Question)
+	if q == "" {
+		return "", badReq("empty question")
+	}
+	target := strings.TrimSpace(req.ReplyTarget)
+	if target == "" {
+		target = strings.TrimSpace(req.ExternalUser)
+	}
+	channel := strings.TrimSpace(req.Provider)
+	if channel == "" {
+		channel = "web"
+	}
+	conv := Conversation{Title: clipRunes(q, 40), KBIDs: "[]", Status: StatusActive}
+	if err := s.db.WithContext(ctx).Create(&conv).Error; err != nil {
+		return "", err
+	}
+	if _, err := s.appendMessage(ctx, conv.ID, RoleUser, q, "[]", "", q, 0, 0, 0, ""); err != nil {
+		return "", err
+	}
+	t := Ticket{
+		ConversationID: conv.ID, Question: clipRunes(q, 500), Status: TicketOpen,
+		Channel: channel, ChannelID: req.ChannelID,
+		ExternalUser: clipRunes(strings.TrimSpace(req.ExternalUser), 128),
+		ReplyTarget:  clipRunes(target, 128),
+	}
+	if err := s.db.WithContext(ctx).Create(&t).Error; err != nil {
+		return "", err
+	}
+	return t.ID.String(), nil
 }
 
 // CreateTicket 为会话创建一个转人工工单。
@@ -346,6 +384,11 @@ func (s *Service) ReplyTicket(ctx context.Context, id idgen.ID, content string, 
 	}
 	if err := s.db.WithContext(ctx).Save(&t).Error; err != nil {
 		return nil, err
+	}
+	// 渠道转人工来的工单：把回复原路发回渠道，让终端用户在他提问的地方收到答复。
+	// best-effort：外部网络失败只影响这条外发（ragchannel 会记一条 failed 流水），不让坐席的回复失败。
+	if v := toTicketView(&t); v.Replyable {
+		_ = raghandoff.Send(ctx, t.ChannelID, t.ReplyTarget, content)
 	}
 	v := toMessageView(msg)
 	return &v, nil

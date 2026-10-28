@@ -90,6 +90,9 @@ export function WorkbenchDialog({ ticket, open, onOpenChange }: { ticket: Ticket
           <div className="min-w-0">
             <div className="truncate text-sm font-medium">{ticket?.question || '-'}</div>
             <div className="text-xs text-muted-foreground">{t('ragchat.workbench.channel')}: {ticket?.channel || '-'}</div>
+            {ticket?.replyable ? (
+              <div className="text-xs text-muted-foreground">{t('ragchat.workbench.replyBack', { target: ticket.replyTarget })}</div>
+            ) : null}
           </div>
           <Can perm="ragchat:edit">
             <Button variant="outline" size="sm" className="min-h-11 md:min-h-9" disabled={claim.isPending} onClick={() => void onClaim()}>

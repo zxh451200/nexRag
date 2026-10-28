@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -431,6 +432,20 @@ func handoffKeywords(cfg map[string]string) []string {
 	return parts
 }
 
+// slaMinutesOf 读渠道 config 的 slaMinutes（首响 SLA 分钟，0=立即超时，负数=不设 SLA）。
+// 未配置或不是整数时返回 nil，让 ragchat 用全局默认。
+func slaMinutesOf(cfg map[string]string) *int {
+	raw := strings.TrimSpace(cfg["slaMinutes"])
+	if raw == "" {
+		return nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return nil
+	}
+	return &n
+}
+
 // handoffMatched 报告提问里是否命中转人工触发词。
 func handoffMatched(q string, cfg map[string]string) bool {
 	for _, k := range handoffKeywords(cfg) {
@@ -455,6 +470,7 @@ func (s *Service) tryHandoff(ctx context.Context, ch *Channel, externalUser, rep
 	id, err := raghandoff.CreateTicket(ctx, raghandoff.TicketReq{
 		ChannelID: ch.ID, Provider: ch.Provider, ExternalUser: externalUser,
 		ReplyTarget: replyTo, Question: q, MsgID: msgID,
+		SlaMinutes: slaMinutesOf(cfg),
 	})
 	if err != nil || id == "" {
 		return "", false

@@ -128,8 +128,13 @@ type TicketView struct {
 	ReplyTarget    string              `json:"replyTarget"`
 	Replyable      bool                `json:"replyable"` // 坐席回复能否原路发回渠道
 	Delivery       *TicketDeliveryView `json:"delivery,omitempty"`
-	CreatedAt      time.Time           `json:"createdAt"`
-	UpdatedAt      time.Time           `json:"updatedAt"`
+	SlaDueAt       *time.Time          `json:"slaDueAt,omitempty"`
+	FirstReplyAt   *time.Time          `json:"firstReplyAt,omitempty"`
+	ClosedAt       *time.Time          `json:"closedAt,omitempty"`
+	// SlaStatus 取值 pending | met | breached | overdue；未设 SLA 时为空串
+	SlaStatus string    `json:"slaStatus"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // TicketQuery 是工单列表查询条件。

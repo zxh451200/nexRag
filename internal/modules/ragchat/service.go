@@ -24,9 +24,10 @@ const (
 
 // Service 是 ragchat 的业务层：只经 gorm 参数化查询，租户隔离由 TenantModel 自动追加。
 type Service struct {
-	db      *gorm.DB
-	notify  func(ctx context.Context, appID idgen.ID, question string) // 可选：转人工后尽力推送（由 Register 注入）
-	mention ragmention.Notifier                                        // 可选：备注 @ 提及投递到站内消息中心（由 Register 注入）
+	db       *gorm.DB
+	notify   func(ctx context.Context, appID idgen.ID, question string) // 可选：转人工后尽力推送（由 Register 注入）
+	mention  ragmention.Notifier                                        // 可选：备注 @ 提及投递到站内消息中心（由 Register 注入）
+	reminder ragmention.Notifier                                        // 可选：SLA 超时提醒投递（由 Register 注入，复用消息中心）
 }
 
 // NewService 创建服务。
@@ -245,8 +246,28 @@ func toTicketView(m *Ticket) TicketView {
 		AssigneeID: m.AssigneeID, Channel: m.Channel, Note: m.Note,
 		ChannelID: m.ChannelID, ExternalUser: m.ExternalUser, ReplyTarget: m.ReplyTarget,
 		Replyable: m.ChannelID != 0 && strings.TrimSpace(m.ReplyTarget) != "",
+		SlaDueAt:  m.SlaDueAt, FirstReplyAt: m.FirstReplyAt, ClosedAt: m.ClosedAt,
+		SlaStatus: slaStatusOf(m, time.Now().UTC()),
 		CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
 	}
+}
+
+// slaStatusOf 由「截止时间 + 首响时间 + 当前时间」推出 SLA 状态：
+// pending（未超时未响应）/ overdue（已超时未响应）/ met（及时响应）/ breached（超时后才响应）。
+func slaStatusOf(m *Ticket, now time.Time) string {
+	if m.SlaDueAt == nil {
+		return ""
+	}
+	if m.FirstReplyAt != nil {
+		if m.FirstReplyAt.After(*m.SlaDueAt) {
+			return "breached"
+		}
+		return "met"
+	}
+	if now.After(*m.SlaDueAt) {
+		return "overdue"
+	}
+	return "pending"
 }
 
 // CreateChannelTicket 把外部渠道里的一条提问转成工单（由 ragchannel 通过 raghandoff 接缝调用）。
@@ -271,11 +292,16 @@ func (s *Service) CreateChannelTicket(ctx context.Context, req raghandoff.Ticket
 	if _, err := s.appendMessage(ctx, conv.ID, RoleUser, q, "[]", "", q, 0, 0, 0, ""); err != nil {
 		return "", err
 	}
+	minutes := slaDefaultMinutes()
+	if req.SlaMinutes != nil {
+		minutes = *req.SlaMinutes
+	}
 	t := Ticket{
 		ConversationID: conv.ID, Question: clipRunes(q, 500), Status: TicketOpen,
 		Channel: channel, ChannelID: req.ChannelID,
 		ExternalUser: clipRunes(strings.TrimSpace(req.ExternalUser), 128),
 		ReplyTarget:  clipRunes(target, 128),
+		SlaDueAt:     slaDueAt(time.Now().UTC(), minutes),
 	}
 	if err := s.db.WithContext(ctx).Create(&t).Error; err != nil {
 		return "", err
@@ -294,6 +320,7 @@ func (s *Service) CreateTicket(ctx context.Context, convID idgen.ID, f TicketFor
 		q = conv.Title
 	}
 	t := Ticket{ConversationID: convID, Question: q, Status: TicketOpen, Channel: "web", Note: strings.TrimSpace(f.Note)}
+	t.SlaDueAt = slaDueAt(time.Now().UTC(), slaDefaultMinutes())
 	if err := s.db.WithContext(ctx).Create(&t).Error; err != nil {
 		return nil, err
 	}
@@ -398,6 +425,10 @@ func (s *Service) UpdateTicket(ctx context.Context, id idgen.ID, f TicketUpdateF
 		}
 		t.AssigneeID = aid
 	}
+	if st := strings.TrimSpace(f.Status); st == TicketClosed && wasStatus != TicketClosed && t.ClosedAt == nil {
+		now := time.Now().UTC()
+		t.ClosedAt = &now
+	}
 	if err := s.db.WithContext(ctx).Save(&t).Error; err != nil {
 		return nil, err
 	}
@@ -433,6 +464,10 @@ func (s *Service) ReplyTicket(ctx context.Context, id idgen.ID, content string, 
 	}
 	if assigneeID != 0 {
 		t.AssigneeID = assigneeID
+	}
+	if t.FirstReplyAt == nil {
+		now := time.Now().UTC()
+		t.FirstReplyAt = &now
 	}
 	if t.Status == TicketOpen {
 		t.Status = TicketProcessing

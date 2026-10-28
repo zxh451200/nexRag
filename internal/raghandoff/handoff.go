@@ -26,6 +26,7 @@ type TicketReq struct {
 	ReplyTarget  string   // 回推目标（多数渠道=发送者；Slack=频道 id）
 	Question     string   // 用户原文
 	MsgID        string   // 渠道侧消息 id（可空）
+	SlaMinutes   *int     // 该渠道配置的首响 SLA 分钟数；nil = 用全局默认
 }
 
 // DeliveryKey 定位一个外部会话：渠道记录 + 回推目标。

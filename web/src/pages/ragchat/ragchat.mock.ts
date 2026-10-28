@@ -137,6 +137,8 @@ let tickets: Ticket[] = [
     externalUser: '',
     replyTarget: '',
     replyable: false,
+    slaDueAt: '2026-04-01T11:00:00.000Z',
+    slaStatus: 'pending',
     createdAt: T,
     updatedAt: T,
   },
@@ -288,6 +290,8 @@ defineMock([
         externalUser: '',
         replyTarget: '',
         replyable: false,
+        slaDueAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        slaStatus: 'pending',
         createdAt: now,
         updatedAt: now,
       }

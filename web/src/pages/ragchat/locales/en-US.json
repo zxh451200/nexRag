@@ -38,7 +38,7 @@
     "deleteConfirm": "Delete this conversation?",
     "tabs": { "chat": "Chat", "prompts": "Prompts", "tickets": "Tickets", "archive": "Archive" },
     "action": { "add": "Add", "edit": "Edit" },
-    "field": {
+    "field": { "sla": "First-reply SLA",
       "name": "Name",
       "scene": "Scene",
       "systemPrompt": "System prompt",
@@ -51,8 +51,8 @@
       "createdAt": "Created at"
     },
     "ticket": { "open": "Open", "processing": "Processing", "closed": "Closed" },
-    "ticketChannel": { "all": "All", "web": "In-app", "wecom": "WeCom", "wechat_mp": "WeChat MP", "dingtalk": "DingTalk", "feishu": "Feishu", "telegram": "Telegram", "slack": "Slack" },
-    "workbench": { "open": "Workbench", "title": "Agent Workbench", "roleUser": "User", "roleAssistant": "AI", "roleAgent": "Agent", "roleSystem": "System", "channel": "Channel", "replyBack": "Your reply goes back to the source channel ({{target}})", "deliveryReplied": "Last delivery: delivered ({{at}})", "deliveryFailed": "Last delivery failed: {{error}}", "resend": "Resend", "resendOk": "Resent and delivered", "resendFailed": "Resend still failed", "claim": "Claim", "claimed": "Claimed", "replySent": "Reply sent", "replyPlaceholder": "Type a human reply…", "send": "Send reply", "empty": "No messages yet", "transcript": "Transcript", "notes": "Internal notes / collaboration", "notesHint": "Visible to agents only, never sent to the end user. Write @username or @nickname to send that agent an in-app message (header bell / Message Center).", "notesEmpty": "No internal notes", "noteAdd": "Add note", "notePlaceholder": "Internal note for other agents; you can @mention a colleague…", "noteAdded": "Note added", "noteAddedMentions": "Note added; {{n}} colleague(s) notified", "noteAuthor": "Agent" },
+    "sla": { "pending": "{{n}} min left", "overdue": "Overdue", "met": "On time", "breached": "Late reply" }, "ticketChannel": { "all": "All", "web": "In-app", "wecom": "WeCom", "wechat_mp": "WeChat MP", "dingtalk": "DingTalk", "feishu": "Feishu", "telegram": "Telegram", "slack": "Slack" },
+    "workbench": { "open": "Workbench", "title": "Agent Workbench", "roleUser": "User", "roleAssistant": "AI", "roleAgent": "Agent", "roleSystem": "System", "channel": "Channel", "replyBack": "Your reply goes back to the source channel ({{target}})", "deliveryReplied": "Last delivery: delivered ({{at}})", "deliveryFailed": "Last delivery failed: {{error}}", "resend": "Resend", "resendOk": "Resent and delivered", "resendFailed": "Resend still failed", "slaPending": "First-reply due: {{at}}", "sla": { "overdue": "Past the first-reply deadline", "met": "First reply on time", "breached": "First reply was late" }, "claim": "Claim", "claimed": "Claimed", "replySent": "Reply sent", "replyPlaceholder": "Type a human reply…", "send": "Send reply", "empty": "No messages yet", "transcript": "Transcript", "notes": "Internal notes / collaboration", "notesHint": "Visible to agents only, never sent to the end user. Write @username or @nickname to send that agent an in-app message (header bell / Message Center).", "notesEmpty": "No internal notes", "noteAdd": "Add note", "notePlaceholder": "Internal note for other agents; you can @mention a colleague…", "noteAdded": "Note added", "noteAddedMentions": "Note added; {{n}} colleague(s) notified", "noteAuthor": "Agent" },
     "archive": {
       "note": "Archiving moves older conversation messages into the archive table; purge after the retention window. Scheduled archiving is controlled by env NEXRAG_ARCHIVE_INTERVAL_SEC.",
       "archivedConversations": "Archived conversations",

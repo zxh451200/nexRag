@@ -107,6 +107,11 @@ export interface Ticket {
   replyable: boolean
   /** 最近一次「回复回推渠道」的结果；站内工单没有这一项 */
   delivery?: { status: string; at: string; error?: string } | null
+  /** 首响 SLA：截止时间、实际首响/关闭时间，以及 pending | overdue | met | breached（未设 SLA 时为空串） */
+  slaDueAt?: string
+  firstReplyAt?: string
+  closedAt?: string
+  slaStatus: string
   createdAt: string
   updatedAt: string
 }

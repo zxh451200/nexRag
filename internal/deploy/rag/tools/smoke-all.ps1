@@ -251,6 +251,11 @@ try {
     $env:NEXRAG_MOCK_URL = $Mock
     node (Join-Path $PSScriptRoot "contract-ticket-loop.mjs")
     $script:results += [pscustomobject]@{ Name = "contract-ticket-loop"; Exit = $LASTEXITCODE }
+    Write-Host "`n=== 4at. contract-sla.mjs（工单首响 SLA：超时催办一次 + 首响后停催 + 默认 SLA）===" -ForegroundColor Cyan
+    $env:NEXRAG_BASE = $Base
+    $env:NEXRAG_MOCK_URL = $Mock
+    node (Join-Path $PSScriptRoot "contract-sla.mjs")
+    $script:results += [pscustomobject]@{ Name = "contract-sla"; Exit = $LASTEXITCODE }
     if ($env:NEXRAG_OBJSTORE_KIND -eq "s3") {
       Write-Host "`n=== 4ab. contract-objstore-s3-backup.mjs（S3 备份落盘 + ListObjectsV2 + 恢复预检）===" -ForegroundColor Cyan
       node (Join-Path $PSScriptRoot "contract-objstore-s3-backup.mjs")

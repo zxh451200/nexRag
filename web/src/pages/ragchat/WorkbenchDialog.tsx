@@ -110,6 +110,13 @@ export function WorkbenchDialog({ ticket, open, onOpenChange }: { ticket: Ticket
             {ticket?.replyable ? (
               <div className="text-xs text-muted-foreground">{t('ragchat.workbench.replyBack', { target: ticket.replyTarget })}</div>
             ) : null}
+            {ticket?.slaStatus ? (
+              <div className="mt-1 text-xs text-muted-foreground">
+                {ticket.slaStatus === 'pending'
+                  ? t('ragchat.workbench.slaPending', { at: ticket.slaDueAt ? new Date(ticket.slaDueAt).toLocaleString() : '-' })
+                  : t(`ragchat.workbench.sla.${ticket.slaStatus}`, { defaultValue: ticket.slaStatus })}
+              </div>
+            ) : null}
             {delivery ? (
               <div className={delivery.status === 'failed' ? 'mt-1 flex flex-row flex-wrap items-center gap-2 text-xs text-destructive' : 'mt-1 text-xs text-muted-foreground'}>
                 <span>

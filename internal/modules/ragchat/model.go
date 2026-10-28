@@ -96,6 +96,12 @@ type Ticket struct {
 	ChannelID      idgen.ID `gorm:"column:channel_id"`
 	ExternalUser   string   `gorm:"column:external_user"`
 	ReplyTarget    string   `gorm:"column:reply_target"`
+	// 首响 SLA：截止时间在创建工单时算好；first_reply_at 由坐席首次回复写入；
+	// sla_notified_at 保证同一张单只催一次（定时扫描 + 手动扫描共用）。
+	SlaDueAt      *time.Time `gorm:"column:sla_due_at"`
+	FirstReplyAt  *time.Time `gorm:"column:first_reply_at"`
+	ClosedAt      *time.Time `gorm:"column:closed_at"`
+	SlaNotifiedAt *time.Time `gorm:"column:sla_notified_at"`
 }
 
 func (Ticket) TableName() string { return "biz_rag_ticket" }

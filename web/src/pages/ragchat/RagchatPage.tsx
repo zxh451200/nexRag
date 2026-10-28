@@ -314,9 +314,28 @@ export default function RagchatPage() {
   )
 
   const tickets = ticketData?.list ?? []
+  // 首响 SLA 徽标：pending 显示剩余分钟；overdue 红；met 绿；breached 黄（响应了但超时）。
+  const slaCell = (r: Ticket) => {
+    switch (r.slaStatus) {
+      case 'overdue':
+        return <Badge variant="destructive">{t('ragchat.sla.overdue')}</Badge>
+      case 'breached':
+        return <Badge variant="warning">{t('ragchat.sla.breached')}</Badge>
+      case 'met':
+        return <Badge variant="success">{t('ragchat.sla.met')}</Badge>
+      case 'pending': {
+        const mins = r.slaDueAt ? Math.max(0, Math.round((new Date(r.slaDueAt).getTime() - Date.now()) / 60000)) : 0
+        return <Badge variant="outline">{t('ragchat.sla.pending', { n: mins })}</Badge>
+      }
+      default:
+        return <span className="text-muted-foreground">—</span>
+    }
+  }
+
   const ticketColumns: Column<Ticket>[] = [
     { key: 'question', title: t('ragchat.field.question'), mobile: 'title', render: (r) => <span className="line-clamp-2">{r.question}</span> },
     { key: 'channel', title: t('ragchat.field.channel'), mobile: 'sub' },
+    { key: 'sla', title: t('ragchat.field.sla'), mobile: 'sub', render: slaCell },
     {
       key: 'status',
       title: t('ragchat.field.status'),

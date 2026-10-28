@@ -353,6 +353,16 @@ func (h *Handler) AddTicketNote(c *gin.Context) {
 	respond(c, v, err)
 }
 
+// ScanSLA POST /ragchats/sla/scan —— 立即扫一遍本租户的超时未响应工单并催办（定时扫描之外的运维入口）。
+func (h *Handler) ScanSLA(c *gin.Context) {
+	scanned, notified, err := h.svc.ScanSLA(c.Request.Context())
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.OK(c, gin.H{"scanned": scanned, "notified": notified})
+}
+
 // ResendTicket POST /ragchats/tickets/:id/resend —— 重发该工单最近一次失败的外发（渠道工单）。
 func (h *Handler) ResendTicket(c *gin.Context) {
 	id, ok := paramID(c)

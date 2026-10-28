@@ -59,6 +59,8 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 	svc.mention = func(ctx context.Context, to []idgen.ID, title, content, link string) error {
 		return msgSvc.Send(ctx, to, "business", title, content, link)
 	}
+	// SLA 超时提醒走同一条消息中心通道：收件人是工单负责人，没有负责人就是能看工单的人。
+	svc.reminder = svc.mention
 	// 渠道侧的「转人工」通过接缝把提问交给这里建单（ragchannel 不 import ragchat，避免成环）。
 	raghandoff.SetTicketCreator(svc.CreateChannelTicket)
 	h := NewHandler(svc)
@@ -79,6 +81,7 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 	r.POST("/ragchats/tickets/:id/reply", core.Perm("ragchat:edit"), audit("ragchat", "reply"), h.ReplyTicket)
 	r.POST("/ragchats/tickets/:id/claim", core.Perm("ragchat:edit"), audit("ragchat", "claim"), h.ClaimTicket)
 	r.POST("/ragchats/tickets/:id/resend", core.Perm("ragchat:edit"), audit("ragchat", "resend"), h.ResendTicket)
+	r.POST("/ragchats/sla/scan", core.Perm("ragchat:edit"), audit("ragchat", "sla-scan"), h.ScanSLA)
 	r.GET("/ragchats/tickets/:id/notes", core.Perm("ragchat:list"), h.ListTicketNotes)
 	r.POST("/ragchats/tickets/:id/notes", core.Perm("ragchat:edit"), audit("ragchat", "note"), h.AddTicketNote)
 	r.DELETE("/ragchats/tickets/:id/notes/:noteId", core.Perm("ragchat:edit"), audit("ragchat", "note-delete"), h.DeleteTicketNote)
@@ -97,4 +100,5 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 	// 归档（会话 / 消息分区归档）
 	registerArchiveRoutes(r, h)
 	startArchiveTicker(d.DB, d.Log, d.OnClose)
+	startSLATicker(d.DB, d.Log, d.OnClose)
 }

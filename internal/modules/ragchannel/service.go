@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"nextrag--git/internal/raghandoff"
 	"nextrag--git/internal/raglock"
 	"nextrag--git/internal/ragpipeline"
+	"nextrag--git/internal/ragstore"
 	"nextrag--git/pkg/idgen"
 )
 
@@ -38,10 +40,15 @@ func (appRef) TableName() string { return "biz_rag_app" }
 type Service struct {
 	db    *gorm.DB
 	cache cache.Cache
+	// store 是对象存储（渠道媒体落盘）；NEXRAG_OBJSTORE_KIND=off 时为 nil，此时只记媒体元数据。
+	store ragstore.Store
 }
 
 // NewService 创建服务。
-func NewService(db *gorm.DB, c cache.Cache) *Service { return &Service{db: db, cache: c} }
+func NewService(db *gorm.DB, c cache.Cache) *Service {
+	store, _ := ragstore.New(ragstore.FromEnv())
+	return &Service{db: db, cache: c, store: store}
+}
 
 func ids64(ids []idgen.ID) []int64 {
 	out := make([]int64, len(ids))
@@ -185,14 +192,30 @@ func (s *Service) Delete(ctx context.Context, ids []idgen.ID) error {
 		return nil
 	}
 	db := s.db.WithContext(ctx)
-	return db.Transaction(func(tx *gorm.DB) error {
+	if err := db.Transaction(func(tx *gorm.DB) error {
 		for _, m := range []any{&Binding{}, &User{}, &Message{}} {
 			if err := tx.Where("channel_id IN ?", ids64(ids)).Delete(m).Error; err != nil {
 				return err
 			}
 		}
 		return tx.Where("id IN ?", ids64(ids)).Delete(&Channel{}).Error
-	})
+	}); err != nil {
+		return err
+	}
+	// 媒体对象按 channel/<id>/ 前缀存：渠道删了对象也要删，否则对象存储里留一堆没人认领的图片。
+	if s.store != nil {
+		for _, id := range ids {
+			prefix := fmt.Sprintf("channel/%d/", int64(id))
+			objs, err := s.store.List(ctx, prefix)
+			if err != nil {
+				continue
+			}
+			for _, o := range objs {
+				_ = s.store.Delete(ctx, o.Key)
+			}
+		}
+	}
+	return nil
 }
 
 // ---- 绑定 ----
@@ -316,6 +339,7 @@ func (s *Service) ListMessages(ctx context.Context, q MessageQuery) ([]MessageVi
 		out[i] = MessageView{
 			ID: m.ID, ChannelID: m.ChannelID, ExternalUserID: m.ExternalUserID, Direction: m.Direction,
 			Content: m.Content, MsgID: m.MsgID, Status: m.Status, Reply: m.Reply, Error: m.Error,
+			MediaKind: m.MediaKind, MediaName: m.MediaName, MediaKey: m.MediaKey, MediaSize: m.MediaSize,
 			CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
 		}
 	}
@@ -363,28 +387,38 @@ func parseIDList(s string) []idgen.ID {
 	return out
 }
 
-// answer 处理一条入站消息：去重 → 记录 → 转人工判定 → 检索问答 → 记录出站；返回回复文本与状态。
-// replyTo 是回推目标（Telegram=chat id、Slack=频道 id，其余=发送者）；为空时回落 externalUser。
+// answer 处理一条入站消息：去重 → 记录（含媒体落盘） → 纯媒体先回执 → 转人工判定 → 检索问答 → 记录出站。
 // 幂等：同一 msgId 在 10 分钟窗口内只处理一次（raglock）。
-func (s *Service) answer(ctx context.Context, ch *Channel, externalUser, replyTo, content, msgID, raw string) (string, string) {
-	if strings.TrimSpace(replyTo) == "" {
-		replyTo = externalUser
+func (s *Service) answer(ctx context.Context, ch *Channel, m inboundMessage) (string, string) {
+	replyTo := strings.TrimSpace(m.ReplyTo)
+	if replyTo == "" {
+		replyTo = m.ExternalUser
 	}
-	if msgID != "" {
-		if _, ok, err := raglock.Acquire(ctx, s.cache, "ragch:msg:"+msgID, 10*time.Minute); err == nil && !ok {
+	if m.MsgID != "" {
+		if _, ok, err := raglock.Acquire(ctx, s.cache, "ragch:msg:"+m.MsgID, 10*time.Minute); err == nil && !ok {
 			return "", StatusSkipped
 		}
 	}
+	kind, mediaName, mediaKey, mediaSize := s.storeInboundMedia(ctx, ch, m)
 	in := &Message{
-		ChannelID: ch.ID, ExternalUserID: externalUser, Direction: DirectionIn,
-		Content: content, MsgID: msgID, Status: StatusReceived,
+		ChannelID: ch.ID, ExternalUserID: m.ExternalUser, Direction: DirectionIn,
+		Content: m.Content, MsgID: m.MsgID, Status: StatusReceived,
+		MediaKind: kind, MediaName: mediaName, MediaKey: mediaKey, MediaSize: mediaSize,
 	}
 	_ = s.db.WithContext(ctx).Create(in).Error
-	s.touchChannelUser(ctx, ch.ID, externalUser)
+	s.touchChannelUser(ctx, ch.ID, m.ExternalUser)
 
-	if ack, ok := s.tryHandoff(ctx, ch, externalUser, replyTo, content, msgID); ok {
+	// 只收到媒体、没有文字/说明：回一句「收到了」，不拿空问题去跑检索。
+	if strings.TrimSpace(m.Content) == "" && kind != "" {
+		ack := mediaAck(kind)
+		_ = s.db.WithContext(ctx).Model(in).Update("status", StatusReplied).Error
+		s.saveOut(ctx, ch, replyTo, ack, m.MsgID, StatusReplied, "")
+		return ack, StatusReplied
+	}
+
+	if ack, ok := s.tryHandoff(ctx, ch, m.ExternalUser, replyTo, m.Content, m.MsgID); ok {
 		_ = s.db.WithContext(ctx).Model(in).Update("status", StatusHandoff).Error
-		s.saveOut(ctx, ch, replyTo, ack, msgID, StatusReplied, "")
+		s.saveOut(ctx, ch, replyTo, ack, m.MsgID, StatusReplied, "")
 		return ack, StatusReplied
 	}
 
@@ -395,16 +429,16 @@ func (s *Service) answer(ctx context.Context, ch *Channel, externalUser, replyTo
 	}
 	res, err := ragpipeline.Ask(ctx, ragpipeline.Deps{DB: s.db}, ragpipeline.Request{
 		KBIDs:        app.KBIDs,
-		Question:     content,
+		Question:     m.Content,
 		SystemPrompt: app.SystemPrompt,
 	})
 	if err != nil {
 		_ = s.db.WithContext(ctx).Model(in).Update("status", StatusFailed).Error
-		s.saveOut(ctx, ch, replyTo, "", msgID, StatusFailed, err.Error())
+		s.saveOut(ctx, ch, replyTo, "", m.MsgID, StatusFailed, err.Error())
 		return "", StatusFailed
 	}
 	_ = s.db.WithContext(ctx).Model(in).Update("status", StatusReplied).Error
-	s.saveOut(ctx, ch, replyTo, res.Content, msgID, StatusReplied, "")
+	s.saveOut(ctx, ch, replyTo, res.Content, m.MsgID, StatusReplied, "")
 	return res.Content, StatusReplied
 }
 

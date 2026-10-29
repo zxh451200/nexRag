@@ -78,6 +78,10 @@ type MessageView struct {
 	Status         string    `json:"status"`
 	Reply          string    `json:"reply"`
 	Error          string    `json:"error"`
+	MediaKind      string    `json:"mediaKind"`
+	MediaName      string    `json:"mediaName"`
+	MediaKey       string    `json:"mediaKey"`
+	MediaSize      int64     `json:"mediaSize"`
 	CreatedAt      time.Time `json:"createdAt"`
 	UpdatedAt      time.Time `json:"updatedAt"`
 }

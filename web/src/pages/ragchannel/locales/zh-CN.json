@@ -73,7 +73,7 @@
       "content": "内容",
       "status": "状态",
       "empty": "暂无消息",
-      "allDirections": "全部方向",
+      "allDirections": "全部方向", "media": "附件", "mediaKind": { "image": "图片", "file": "文件", "voice": "语音" }, "mediaNoBlob": "仅记录（未落盘）", "download": "下载", "downloadFailed": "下载失败（可能未开启对象存储）",
       "dir": {
         "in": "入站",
         "out": "出站"

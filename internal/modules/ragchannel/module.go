@@ -63,6 +63,7 @@ func (module) Register(r *gin.RouterGroup, d *core.Deps) {
 	r.DELETE("/ragchannels/:id/bindings/:bindingId", core.Perm("ragchannel:delete"), audit("ragchannel", "delete"), h.DeleteBinding)
 
 	r.GET("/ragchannels/:id/messages", core.Perm("ragchannel:list"), h.ListMessages)
+	r.GET("/ragchannels/:id/messages/:messageId/media", core.Perm("ragchannel:list"), h.MessageMedia)
 	r.POST("/ragchannels/:id/send", core.Perm("ragchannel:edit"), audit("ragchannel", "send"), h.Send)
 	r.GET("/ragchannels/:id/users", core.Perm("ragchannel:list"), h.ListUsers)
 	r.GET("/ragchannels/:id/users/:userId", core.Perm("ragchannel:list"), h.GetUser)

@@ -60,6 +60,11 @@ export interface ChannelMessage {
   msgId: string
   status: string
   reply: string
+  /** 媒体消息：kind=image|file|voice；mediaKey 非空表示已落对象存储、可下载 */
+  mediaKind: string
+  mediaName: string
+  mediaKey: string
+  mediaSize: number
   createdAt: string
   updatedAt: string
 }

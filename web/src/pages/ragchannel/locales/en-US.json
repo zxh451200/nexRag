@@ -73,7 +73,7 @@
       "content": "Content",
       "status": "Status",
       "empty": "No messages",
-      "allDirections": "All directions",
+      "allDirections": "All directions", "media": "Attachment", "mediaKind": { "image": "Image", "file": "File", "voice": "Voice" }, "mediaNoBlob": "metadata only (not stored)", "download": "Download", "downloadFailed": "Download failed (object storage may be off)",
       "dir": {
         "in": "In",
         "out": "Out"

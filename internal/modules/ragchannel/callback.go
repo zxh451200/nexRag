@@ -24,6 +24,7 @@ import (
 const callbackMaxBody = 1 << 20
 
 // wxMessage 是企业微信 / 公众号回调 XML 的消息体（外层加密时只有 Encrypt）。
+// 图片 / 语音走 PicUrl（公众号直链）与 MediaId（企微临时素材），仅记元数据、不下载。
 type wxMessage struct {
 	XMLName      xml.Name `xml:"xml"`
 	ToUserName   string   `xml:"ToUserName"`
@@ -31,6 +32,8 @@ type wxMessage struct {
 	CreateTime   string   `xml:"CreateTime"`
 	MsgType      string   `xml:"MsgType"`
 	Content      string   `xml:"Content"`
+	PicUrl       string   `xml:"PicUrl"`
+	MediaId      string   `xml:"MediaId"`
 	MsgId        string   `xml:"MsgId"`
 	AgentID      string   `xml:"AgentID"`
 	Encrypt      string   `xml:"Encrypt"`
@@ -42,6 +45,10 @@ type dingtalkBody struct {
 	Text    struct {
 		Content string `json:"content"`
 	} `json:"text"`
+	Picture struct {
+		DownloadCode string   `json:"downloadCode"`
+		PicURL       []string `json:"picURL"`
+	} `json:"picture"`
 	SenderStaffID string `json:"senderStaffId"`
 	SenderID      string `json:"senderId"`
 	MsgID         string `json:"msgId"`
@@ -57,8 +64,9 @@ type feishuBody struct {
 	} `json:"header"`
 	Event struct {
 		Message struct {
-			Content   string `json:"content"`
-			MessageID string `json:"message_id"`
+			Content     string `json:"content"`
+			MessageType string `json:"message_type"`
+			MessageID   string `json:"message_id"`
 		} `json:"message"`
 		Sender struct {
 			SenderID struct {
@@ -141,11 +149,23 @@ func (h *Handler) handleWxMessage(c *gin.Context) {
 		c.String(http.StatusForbidden, "verify failed")
 		return
 	}
-	if msg.MsgType != "text" || strings.TrimSpace(msg.Content) == "" {
+	in := inboundMessage{ExternalUser: msg.FromUserName, ReplyTo: msg.FromUserName, MsgID: msg.MsgId, Raw: string(body)}
+	switch msg.MsgType {
+	case "text":
+		if strings.TrimSpace(msg.Content) == "" {
+			c.String(http.StatusOK, "")
+			return
+		}
+		in.Content = msg.Content
+	case "image":
+		in.MediaKind, in.MediaName, in.MediaURL, in.MediaFileID = MediaImage, "wechat-image", msg.PicUrl, msg.MediaId
+	case "voice":
+		in.MediaKind, in.MediaName, in.MediaFileID = MediaVoice, "wechat-voice", msg.MediaId
+	default:
 		c.String(http.StatusOK, "")
 		return
 	}
-	answer, _ := h.svc.answer(c.Request.Context(), ch, msg.FromUserName, msg.FromUserName, msg.Content, msg.MsgId, string(body))
+	answer, _ := h.svc.answer(c.Request.Context(), ch, in)
 	if strings.TrimSpace(answer) == "" {
 		c.String(http.StatusOK, "")
 		return
@@ -243,7 +263,18 @@ func (h *Handler) DingtalkMessage(c *gin.Context) {
 		return
 	}
 	external := firstNonEmpty(in.SenderStaffID, in.SenderID)
-	answer, _ := h.svc.answer(c.Request.Context(), ch, external, external, in.Text.Content, in.MsgID, string(body))
+	msg := inboundMessage{ExternalUser: external, ReplyTo: external, MsgID: in.MsgID, Raw: string(body)}
+	switch in.MsgType {
+	case "picture":
+		msg.MediaKind = MediaImage
+		msg.MediaName = "dingtalk-image"
+		if len(in.Picture.PicURL) > 0 {
+			msg.MediaURL = in.Picture.PicURL[0]
+		}
+	default:
+		msg.Content = in.Text.Content
+	}
+	answer, _ := h.svc.answer(c.Request.Context(), ch, msg)
 	c.JSON(http.StatusOK, gin.H{"msgtype": "text", "text": gin.H{"content": answer}})
 }
 
@@ -294,7 +325,16 @@ func (h *Handler) FeishuMessage(c *gin.Context) {
 	}
 	question := feishuText(in.Event.Message.Content)
 	external := firstNonEmpty(in.Event.Sender.SenderID.OpenID, in.Event.Sender.SenderID.UserID)
-	answer, _ := h.svc.answer(c.Request.Context(), ch, external, external, question, in.Event.Message.MessageID, string(body))
+	msg := inboundMessage{ExternalUser: external, ReplyTo: external, Content: question, MsgID: in.Event.Message.MessageID, Raw: string(body)}
+	switch in.Event.Message.MessageType {
+	case "image":
+		msg.MediaKind, msg.MediaName = MediaImage, "feishu-image"
+	case "file":
+		msg.MediaKind, msg.MediaName = MediaFile, feishuFileName(in.Event.Message.Content)
+	case "audio", "voice":
+		msg.MediaKind, msg.MediaName = MediaVoice, "feishu-voice"
+	}
+	answer, _ := h.svc.answer(c.Request.Context(), ch, msg)
 	// 飞书事件回调不支持被动回复：先异步调用「回复消息」接口主动回给用户（best-effort，凭据缺失 / 上游失败
 	// 只吞掉、不影响回调响应），再把 answer 带回响应体便于运维与契约观测（飞书本身忽略事件回调响应体）。
 	h.svc.deliverFeishuReply(ch, in.Event.Message.MessageID, answer)
@@ -310,6 +350,23 @@ func feishuText(content string) string {
 		return v.Text
 	}
 	return strings.TrimSpace(content)
+}
+
+// feishuFileName 从飞书文件消息的 content（{"file_key":"...","file_name":"x.pdf"}）里取文件名。
+func feishuFileName(content string) string {
+	var v struct {
+		FileName string `json:"file_name"`
+		FileKey  string `json:"file_key"`
+	}
+	if json.Unmarshal([]byte(content), &v) == nil {
+		if strings.TrimSpace(v.FileName) != "" {
+			return v.FileName
+		}
+		if strings.TrimSpace(v.FileKey) != "" {
+			return v.FileKey
+		}
+	}
+	return "feishu-file"
 }
 
 // chSecret 返回渠道明文密钥：优先 secret（加密存储），回退到 token。
@@ -337,7 +394,23 @@ type telegramBody struct {
 	Message  *struct {
 		MessageID int64  `json:"message_id"`
 		Text      string `json:"text"`
-		Chat      struct {
+		Caption   string `json:"caption"`
+		Photo     []struct {
+			FileID   string `json:"file_id"`
+			FileSize int64  `json:"file_size"`
+		} `json:"photo"`
+		Document *struct {
+			FileID   string `json:"file_id"`
+			FileName string `json:"file_name"`
+			MimeType string `json:"mime_type"`
+			FileSize int64  `json:"file_size"`
+		} `json:"document"`
+		Voice *struct {
+			FileID   string `json:"file_id"`
+			Duration int    `json:"duration"`
+			MimeType string `json:"mime_type"`
+		} `json:"voice"`
+		Chat struct {
 			ID int64 `json:"id"`
 		} `json:"chat"`
 		From struct {
@@ -368,13 +441,35 @@ func (h *Handler) TelegramMessage(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "bad json"})
 		return
 	}
-	if in.Message == nil || strings.TrimSpace(in.Message.Text) == "" || in.Message.From.IsBot {
+	if in.Message == nil || in.Message.From.IsBot {
 		c.JSON(http.StatusOK, gin.H{"ok": true})
 		return
 	}
 	chatID := strconv.FormatInt(in.Message.Chat.ID, 10)
 	msgID := strconv.FormatInt(in.Message.MessageID, 10)
-	answer, _ := h.svc.answer(c.Request.Context(), ch, chatID, chatID, in.Message.Text, msgID, string(body))
+	text := strings.TrimSpace(in.Message.Text)
+	if text == "" {
+		text = strings.TrimSpace(in.Message.Caption)
+	}
+	msg := inboundMessage{ExternalUser: chatID, ReplyTo: chatID, Content: text, MsgID: msgID, Raw: string(body)}
+	if len(in.Message.Photo) > 0 {
+		biggest := in.Message.Photo[0]
+		for _, ph := range in.Message.Photo {
+			if ph.FileSize > biggest.FileSize {
+				biggest = ph
+			}
+		}
+		msg.MediaKind, msg.MediaName, msg.MediaFileID = MediaImage, "telegram-photo-"+msgID+".jpg", biggest.FileID
+	} else if in.Message.Document != nil {
+		msg.MediaKind, msg.MediaName, msg.MediaFileID = MediaFile, in.Message.Document.FileName, in.Message.Document.FileID
+	} else if in.Message.Voice != nil {
+		msg.MediaKind, msg.MediaName, msg.MediaFileID = MediaVoice, "telegram-voice-"+msgID+".ogg", in.Message.Voice.FileID
+	}
+	if strings.TrimSpace(msg.Content) == "" && msg.MediaKind == "" {
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+		return
+	}
+	answer, _ := h.svc.answer(c.Request.Context(), ch, msg)
 	// Telegram 事件回调不支持被动回复：异步调 sendMessage 主动回（best-effort），响应体带 answer 便于契约观测。
 	h.svc.deliverSend(ch, chatID, answer)
 	c.JSON(http.StatusOK, gin.H{"code": 0, "answer": answer})
@@ -394,6 +489,12 @@ type slackBody struct {
 		User    string `json:"user"`
 		Channel string `json:"channel"`
 		BotID   string `json:"bot_id"`
+		Files   []struct {
+			URLPrivate string `json:"url_private"`
+			Name       string `json:"name"`
+			Mimetype   string `json:"mimetype"`
+			Size       int64  `json:"size"`
+		} `json:"files"`
 	} `json:"event"`
 }
 
@@ -426,9 +527,19 @@ func (h *Handler) SlackEvent(c *gin.Context) {
 			return
 		}
 	}
-	if in.Type == "event_callback" && in.Event.Type == "message" && in.Event.Subtype == "" &&
-		in.Event.BotID == "" && strings.TrimSpace(in.Event.Text) != "" {
-		answer, _ := h.svc.answer(c.Request.Context(), ch, in.Event.User, in.Event.Channel, in.Event.Text, "", string(body))
+	if in.Type == "event_callback" && in.Event.Type == "message" &&
+		(in.Event.Subtype == "" || in.Event.Subtype == "file_share") &&
+		in.Event.BotID == "" && (strings.TrimSpace(in.Event.Text) != "" || len(in.Event.Files) > 0) {
+		msg := inboundMessage{ExternalUser: in.Event.User, ReplyTo: in.Event.Channel, Content: in.Event.Text, Raw: string(body)}
+		if len(in.Event.Files) > 0 {
+			f := in.Event.Files[0]
+			msg.MediaKind = MediaFile
+			if strings.HasPrefix(strings.ToLower(f.Mimetype), "image/") {
+				msg.MediaKind = MediaImage
+			}
+			msg.MediaName, msg.MediaURL = f.Name, f.URLPrivate
+		}
+		answer, _ := h.svc.answer(c.Request.Context(), ch, msg)
 		h.svc.deliverSend(ch, in.Event.Channel, answer)
 	}
 	c.String(http.StatusOK, "OK")

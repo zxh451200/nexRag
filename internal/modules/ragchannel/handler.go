@@ -1,6 +1,7 @@
 package ragchannel
 
 import (
+	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -161,6 +162,32 @@ func (h *Handler) DeleteBinding(c *gin.Context) {
 		return
 	}
 	respond(c, nil, h.svc.DeleteBinding(c.Request.Context(), channelID, bindingID))
+}
+
+// MessageMedia GET /ragchannels/:id/messages/:messageId/media —— 下载某条入站媒体的原始字节。
+// 媒体字节存在对象存储里（渠道记录按租户加载），未落盘的历史消息返回 404 并说明原因。
+func (h *Handler) MessageMedia(c *gin.Context) {
+	id, ok := paramID(c)
+	if !ok {
+		return
+	}
+	mid, err := idgen.Parse(c.Param("messageId"))
+	if err != nil || mid == 0 {
+		response.Fail(c, response.BadRequest("error.bad_request"))
+		return
+	}
+	ch, err := h.svc.get(c.Request.Context(), id)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	data, name, contentType, err := h.svc.MediaBytes(c.Request.Context(), ch, mid)
+	if err != nil {
+		response.Fail(c, response.NotFound("error.not_found").WithMsg(err.Error()))
+		return
+	}
+	c.Header("Content-Disposition", "attachment; filename=\""+name+"\"")
+	c.Data(http.StatusOK, contentType, data)
 }
 
 // ListMessages GET /ragchannels/:id/messages

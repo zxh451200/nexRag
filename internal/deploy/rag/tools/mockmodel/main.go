@@ -50,7 +50,17 @@ func main() {
 		p := r.URL.Path
 		// Telegram sendMessage 路径含 bot token（/bot<token>/sendMessage），ServeMux 不支持段内通配，直接按前缀路由。
 		if strings.HasPrefix(p, "/bot") {
+			// getFile 与 sendMessage 共用 /bot<token>/ 前缀：取文件时返回一个固定 file_path。
+			if strings.HasSuffix(p, "/getFile") {
+				writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": map[string]any{"file_path": "photos/mock.png"}})
+				return
+			}
 			handleTelegramSend(w, r)
+			return
+		}
+		// Telegram 文件下载（/file/bot<token>/<path>）与 Slack 文件直链（/files/*）都回同一张 1x1 PNG。
+		if strings.HasPrefix(p, "/file/bot") || strings.HasPrefix(p, "/files/") {
+			writeMockPNG(w, r)
 			return
 		}
 		// 模型 / 渠道 API 前缀优先交给 mux，避免被 path-style 假 S3 当作桶名拦截（如 /v1beta/、/api/…）。
@@ -631,6 +641,29 @@ func handleTelegramSend(w http.ResponseWriter, r *http.Request) {
 	m, _ := decodeMap(r)
 	recordSend(r.URL.Path, "", m)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": map[string]any{"message_id": 1}})
+}
+
+// mockPNG 是 1x1 透明 PNG，用于验证渠道媒体下载链路（不关心图像内容，只验证字节与类型）。
+var mockPNG = []byte{
+	0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+	0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+	0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+	0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+	0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41,
+	0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+	0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
+	0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+	0x42, 0x60, 0x82,
+}
+
+// writeMockPNG 回一张固定 PNG，供 Telegram getFile 之后下游下载、Slack url_private 下载使用。
+func writeMockPNG(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Content-Length", strconv.Itoa(len(mockPNG)))
+	if r.Method == http.MethodHead {
+		return
+	}
+	_, _ = w.Write(mockPNG)
 }
 
 // handleSlackSend 模拟 Slack chat.postMessage：Authorization: Bearer xoxb-*。

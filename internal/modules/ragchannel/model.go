@@ -89,6 +89,11 @@ type Message struct {
 	Status         string   `gorm:"column:status"`
 	Reply          string   `gorm:"column:reply"`
 	Error          string   `gorm:"column:error"`
+	// 媒体消息：kind=image|file|voice；name 是展示名；key 是对象存储键（未落盘为空）；size 字节数。
+	MediaKind string `gorm:"column:media_kind"`
+	MediaName string `gorm:"column:media_name"`
+	MediaKey  string `gorm:"column:media_key"`
+	MediaSize int64  `gorm:"column:media_size"`
 }
 
 // TableName 指定表名。

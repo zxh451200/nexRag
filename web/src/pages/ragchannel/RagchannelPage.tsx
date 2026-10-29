@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Copy, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Copy, Download, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Can } from '@/framework/auth/Can'
@@ -10,6 +10,7 @@ import { PageContainer, PageHeader } from '@/framework/components/PageHeader'
 import { Badge } from '@/framework/ui/badge'
 import { Button } from '@/framework/ui/button'
 import { Input } from '@/framework/ui/input'
+import { tokenStore } from '@/framework/request/http'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/framework/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/framework/ui/select'
 import {
@@ -328,6 +329,27 @@ function MessagesTab() {
   const [pageSize, setPageSize] = useState(10)
   const { data, isLoading } = useMessageList(channelId || undefined, { direction: direction || undefined, page, pageSize })
 
+  // 媒体下载走带鉴权的 fetch（对象存储字节不经浏览器直链），再触发浏览器保存。
+  const onDownload = async (m: ChannelMessage) => {
+    try {
+      const res = await fetch(`/api/v1/ragchannels/${m.channelId}/messages/${m.id}/media`, {
+        headers: { Authorization: `Bearer ${tokenStore.access ?? ''}` },
+      })
+      if (!res.ok) throw new Error(String(res.status))
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = m.mediaName || 'media'
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+    } catch {
+      toast.error(t('ragchannel.message.downloadFailed'))
+    }
+  }
+
   useEffect(() => {
     if (!channelId && channelData?.list?.length) setChannelId(channelData.list[0].id)
   }, [channelId, channelData])
@@ -345,6 +367,26 @@ function MessagesTab() {
     },
     { key: 'externalUserId', title: t('ragchannel.message.externalUser'), mobile: 'sub' },
     { key: 'content', title: t('ragchannel.message.content'), mobile: 'title' },
+    {
+      key: 'media',
+      title: t('ragchannel.message.media'),
+      mobile: 'hidden',
+      render: (r) =>
+        r.mediaKind ? (
+          <span className="flex flex-row items-center gap-2">
+            <Badge variant="outline">{t(`ragchannel.message.mediaKind.${r.mediaKind}`, { defaultValue: r.mediaKind })}</Badge>
+            <span className="max-w-40 truncate text-xs text-muted-foreground">{r.mediaName || '-'}</span>
+            {r.mediaKey ? (
+              <Button variant="ghost" size="sm" className="min-h-9" onClick={() => void onDownload(r)}>
+                <Download aria-hidden="true" />
+                {t('ragchannel.message.download')}
+              </Button>
+            ) : (
+              <span className="text-xs text-muted-foreground">{t('ragchannel.message.mediaNoBlob')}</span>
+            )}
+          </span>
+        ) : null,
+    },
     { key: 'status', title: t('ragchannel.message.status'), mobile: 'hidden', width: 110 },
   ]
 

@@ -30,6 +30,7 @@ export function WorkbenchDialog({ ticket, open, onOpenChange }: { ticket: Ticket
   const [noteDraft, setNoteDraft] = useState('')
   const [noteVisibility, setNoteVisibility] = useState<'team' | 'private'>('team')
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null)
+  const [mentionIndex, setMentionIndex] = useState(0)
   const noteRef = useRef<HTMLTextAreaElement | null>(null)
   const { data: candidates } = useMentionCandidates(mention ? mention.query : null)
   const convId = ticket?.conversationId ?? null
@@ -71,6 +72,7 @@ export function WorkbenchDialog({ ticket, open, onOpenChange }: { ticket: Ticket
     const caret = e.target.selectionStart ?? v.length
     const m = /@([\p{L}\p{N}_.-]*)$/u.exec(v.slice(0, caret))
     setMention(m ? { start: caret - m[0].length, query: m[1] } : null)
+    setMentionIndex(0)
   }
 
   const insertMention = (username: string) => {
@@ -87,6 +89,24 @@ export function WorkbenchDialog({ ticket, open, onOpenChange }: { ticket: Ticket
         ta.setSelectionRange(pos, pos)
       }
     })
+  }
+
+  // 候选列表的键盘操作：↑/↓ 选，Enter 插入，Esc 收起（鼠标点击仍可用）。
+  const onNoteKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    const items = candidates ?? []
+    if (!mention || items.length === 0) return
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setMentionIndex((i) => (i + 1) % items.length)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setMentionIndex((i) => (i - 1 + items.length) % items.length)
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      insertMention(items[Math.min(mentionIndex, items.length - 1)].username)
+    } else if (e.key === 'Escape') {
+      setMention(null)
+    }
   }
 
   const onSend = async () => {
@@ -252,6 +272,7 @@ export function WorkbenchDialog({ ticket, open, onOpenChange }: { ticket: Ticket
                 ref={noteRef}
                 value={noteDraft}
                 onChange={onNoteChange}
+                onKeyDown={onNoteKeyDown}
                 placeholder={t('ragchat.workbench.notePlaceholder')}
                 rows={2}
                 aria-label={t('ragchat.workbench.noteAdd')}
@@ -262,7 +283,8 @@ export function WorkbenchDialog({ ticket, open, onOpenChange }: { ticket: Ticket
                     <li key={c.username}>
                       <button
                         type="button"
-                        className="flex min-h-11 w-full items-center justify-between gap-2 px-3 text-start text-sm hover:bg-muted"
+                        className={(candidates ?? []).indexOf(c) === mentionIndex ? 'flex min-h-11 w-full items-center justify-between gap-2 bg-muted px-3 text-start text-sm' : 'flex min-h-11 w-full items-center justify-between gap-2 px-3 text-start text-sm hover:bg-muted'}
+                        onMouseEnter={() => setMentionIndex((candidates ?? []).indexOf(c))}
                         onClick={() => insertMention(c.username)}
                       >
                         <span className="truncate">{c.nickname || c.username}</span>
